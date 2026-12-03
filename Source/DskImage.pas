@@ -479,6 +479,8 @@ type
     function GetBlockSize: integer;
     function GetDirectoryEntries: integer;
     function GetSectorID(Side: byte; LogicalTrack: word; Sector: byte): byte;
+    // The same for an Opus Discovery track, whose skew goes by cylinder
+    function GetOpusSectorID(Side, Cylinder, Position: byte): byte;
     function GetSidesCount: byte;
     function GetUsableBytes: integer;
   end;
@@ -1386,9 +1388,11 @@ begin
 end;
 
 // Load a raw Opus Discovery image: no header, the sides of each cylinder in turn
-// and each track's sectors in ID order from 0. The geometry comes from the boot
-// sector, or from the size if that does not fit. Answers False, having loaded
-// nothing, when neither gives a disk of the file's size.
+// and each track's sectors in ID order from 0. The file does not say how they
+// lay on the disk, so each track is given the interleave and skew of the Opus
+// format. The geometry comes from the boot sector, or from the size if that does
+// not fit. Answers False, having loaded nothing, when neither gives a disk of the
+// file's size.
 function TDSKImage.LoadFileOPD(DiskFile: TStream): boolean;
 const
   OPDGapLength = $17;
@@ -1398,6 +1402,8 @@ var
   Geometry: TOpusGeometry;
   FromBoot: boolean;
   Cylinder, SIdx, EIdx: integer;
+  Layout: TDSKFormatSpecification;
+  TrackBytes: array of byte;
 begin
   Result := False;
   FillChar(Boot, SizeOf(Boot), 0);
@@ -1413,35 +1419,45 @@ begin
   for SIdx := 0 to Geometry.Sides - 1 do
     Disk.Side[SIdx].Tracks := Geometry.Tracks;
 
-  DiskFile.Position := 0;
-  for Cylinder := 0 to Geometry.Tracks - 1 do
-    for SIdx := 0 to Geometry.Sides - 1 do
-      with Disk.Side[SIdx].Track[Cylinder] do
-      begin
-        Track := Cylinder;
-        Side := SIdx;
-        // The file system runs through side 0 and then side 1
-        Logical := (SIdx * Geometry.Tracks) + Cylinder;
-        Sectors := Geometry.SectorsPerTrack;
-        SectorSize := Geometry.SectorSize;
-        Filler := OPDFiller;
-        GapLength := OPDGapLength;
+  TrackBytes := nil;
+  SetLength(TrackBytes, Geometry.SectorsPerTrack * Geometry.SectorSize);
+  Layout := TDSKFormatSpecification.Create(9);
+  try
+    Layout.SectorsPerTrack := Geometry.SectorsPerTrack;
 
-        for EIdx := 0 to Geometry.SectorsPerTrack - 1 do
-          with Sector[EIdx] do
-          begin
-            Sector := EIdx;
-            Track := Cylinder;
-            Side := SIdx;
-            ID := EIdx;
-            FDCSize := GetFDCSectorSize(Geometry.SectorSize);
-            FDCStatus[1] := 0;
-            FDCStatus[2] := 0;
-            DataSize := Geometry.SectorSize;
-            AdvertisedSize := Geometry.SectorSize;
-            DiskFile.ReadBuffer(Data, Geometry.SectorSize);
-          end;
-      end;
+    DiskFile.Position := 0;
+    for Cylinder := 0 to Geometry.Tracks - 1 do
+      for SIdx := 0 to Geometry.Sides - 1 do
+        with Disk.Side[SIdx].Track[Cylinder] do
+        begin
+          Track := Cylinder;
+          Side := SIdx;
+          // The file system runs through side 0 and then side 1
+          Logical := (SIdx * Geometry.Tracks) + Cylinder;
+          Sectors := Geometry.SectorsPerTrack;
+          SectorSize := Geometry.SectorSize;
+          Filler := OPDFiller;
+          GapLength := OPDGapLength;
+
+          DiskFile.ReadBuffer(TrackBytes[0], Length(TrackBytes));
+          for EIdx := 0 to Geometry.SectorsPerTrack - 1 do
+            with Sector[EIdx] do
+            begin
+              Sector := EIdx;
+              Track := Cylinder;
+              Side := SIdx;
+              ID := Layout.GetOpusSectorID(SIdx, Cylinder, EIdx);
+              FDCSize := GetFDCSectorSize(Geometry.SectorSize);
+              FDCStatus[1] := 0;
+              FDCStatus[2] := 0;
+              DataSize := Geometry.SectorSize;
+              AdvertisedSize := Geometry.SectorSize;
+              Move(TrackBytes[ID * Geometry.SectorSize], Data, Geometry.SectorSize);
+            end;
+        end;
+  finally
+    Layout.Free;
+  end;
 
   Result := True;
 end;
@@ -3279,7 +3295,10 @@ begin
     Sector[EIdx].Sector := EIdx;
     Sector[EIdx].FDCSize := Formatter.FDCSectorSize;
     Sector[EIdx].DataSize := FormatSectorSize;
-    Sector[EIdx].ID := Formatter.GetSectorID(Side, Logical, Sector[EIdx].Sector);
+    if Formatter.OpusDiscovery then
+      Sector[EIdx].ID := Formatter.GetOpusSectorID(Side, Track, EIdx)
+    else
+      Sector[EIdx].ID := Formatter.GetSectorID(Side, Logical, Sector[EIdx].Sector);
     Sector[EIdx].FillSector(Formatter.FillerByte);
   end;
 end;
@@ -4010,6 +4029,21 @@ begin
     SectorsPerTrack) mod SectorsPerTrack];
 end;
 
+// Opus disk tools start each cylinder's first sector SkewTrack places further
+// round the track than the last one's, and both sides of a cylinder alike. That
+// turns the other way from GetSectorID, and ignores how the sides are numbered.
+function TDSKFormatSpecification.GetOpusSectorID(Side, Cylinder, Position: byte): byte;
+var
+  Start: integer;
+begin
+  BuildSectorIDs;
+  if Length(FSectorIDs) = 0 then exit(0);
+
+  Start := SkewTrack * Cylinder + SkewSide * Side;
+  Result := FSectorIDs[((Position - Start) mod SectorsPerTrack + SectorsPerTrack)
+    mod SectorsPerTrack];
+end;
+
 // Build the sector ID table for the interleave and skew: walk the track in
 // steps of Interleave, laying the IDs down in order from FirstSector and
 // stepping past any position already taken.
@@ -4171,6 +4205,8 @@ begin
       SectorsPerTrack := OpusSectorsPerTrack;
       SectorSize := OpusSectorSize;
       FirstSector := 0;
+      Interleave := 13;
+      SkewTrack := 13;
       ResTracks := 0;
       DirBlocks := OpusCatalogueBlocks;
       BlockShift := 1;

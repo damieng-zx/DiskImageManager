@@ -58,6 +58,8 @@ type
     procedure SaveAs(const FileName: string; Format: TDSKImageFormat);
     function NewDisk(Tracks: integer; Sides: TDSKSpecSide): TDSKImage;
     procedure AssertBytes(const Msg: string; const Expected, Actual: TDiskByteArray);
+    // The IDs of a track's sectors in the order they lie on it
+    function PhysicalOrder(Side, Track: integer): string;
   protected
     procedure TearDown; override;
   published
@@ -65,6 +67,7 @@ type
     procedure TestBlocksStartAtSectorOneAndFillSideZeroFirst;
     procedure TestImageGeometryComesFromTheBootSectorOrTheSize;
     procedure TestOpdAndOpuOpen;
+    procedure TestOpdTracksAreInterleavedAndSkewed;
     procedure TestListingDescribesEachFile;
     procedure TestExtractionStripsTheHeader;
     procedure TestBasicProgramStopsBeforeItsVariables;
@@ -94,6 +97,11 @@ implementation
 const
   SectorBytes = OpusSectorSize;
   SectorsEach = OpusSectorsPerTrack;
+
+  // Interleave 13: each sector lies 13 places round from the one before
+  FirstCylinderOrder = '0 7 14 3 10 17 6 13 2 9 16 5 12 1 8 15 4 11';
+  // Skew 13: the next cylinder starts 13 places further round
+  SecondCylinderOrder = '17 6 13 2 9 16 5 12 1 8 15 4 11 0 7 14 3 10';
 
 // Builder
 
@@ -335,7 +343,61 @@ begin
     AssertTrue(Msg + ': content', CompareMem(@Expected[0], @Actual[0], Length(Expected)));
 end;
 
+function TOpusFileSystemTest.PhysicalOrder(Side, Track: integer): string;
+var
+  Idx: integer;
+begin
+  Result := '';
+  for Idx := 0 to FImage.Disk.Side[Side].Track[Track].Sectors - 1 do
+    Result := Result + ' ' + IntToStr(FImage.Disk.Side[Side].Track[Track].Sector[Idx].ID);
+  Result := Trim(Result);
+end;
+
 // Tests
+
+// The file holds a track's sectors in ID order, but the disk it came from did
+// not, so opening it lays them back out as they were formatted
+procedure TOpusFileSystemTest.TestOpdTracksAreInterleavedAndSkewed;
+var
+  Builder: TOpusBuilder;
+  Data: TDiskByteArray;
+  SIdx, TIdx, EIdx, Start: integer;
+  Sector: TDSKSector;
+begin
+  Builder := TOpusBuilder.Create(40, 2);
+  try
+    // Fill past the catalogue so that every sector can be told apart
+    Data := Pattern(100 * SectorBytes);
+    Builder.AddFile('data', 7, Data);
+    Builder.Finish;
+    Open(Builder.Bytes);
+
+    for SIdx := 0 to 1 do
+    begin
+      AssertEquals('first cylinder', FirstCylinderOrder, PhysicalOrder(SIdx, 0));
+      AssertEquals('second cylinder', SecondCylinderOrder, PhysicalOrder(SIdx, 1));
+      // 18 cylinders of skew bring it round to where it started
+      AssertEquals('nineteenth cylinder', FirstCylinderOrder, PhysicalOrder(SIdx, 18));
+    end;
+
+    // Each sector still holds what the file has at its ID
+    for TIdx := 0 to 39 do
+      for SIdx := 0 to 1 do
+        for EIdx := 0 to SectorsEach - 1 do
+        begin
+          Sector := FImage.Disk.Side[SIdx].Track[TIdx].Sector[EIdx];
+          Start := ((TIdx * 2 + SIdx) * SectorsEach + Sector.ID) * SectorBytes;
+          AssertTrue(Format('side %d track %d ID %d', [SIdx, TIdx, Sector.ID]),
+            CompareMem(@Sector.Data[0], @Builder.Bytes[Start], SectorBytes));
+        end;
+  finally
+    Builder.Free;
+  end;
+
+  // So saving it puts the sectors back where the file had them
+  SaveAs(TempName('.out.opd'), diRawOPD);
+  AssertBytes('saved again', ReadBytes(TempName('.opd')), ReadBytes(TempName('.out.opd')));
+end;
 
 procedure TOpusFileSystemTest.TestBootSectorGeometry;
 var
@@ -471,7 +533,7 @@ begin
     AssertEquals(Names[Idx] + ' header', Idx < 4, FFiles[Idx].HasHeader);
   end;
   AssertTrue('first sector', FFiles[0].FirstSector =
-    FImage.Disk.Side[0].Track[0].Sector[8]);
+    FImage.Disk.Side[0].Track[0].GetLogicalSectorByID(8));
 end;
 
 procedure TOpusFileSystemTest.TestExtractionStripsTheHeader;
@@ -649,8 +711,8 @@ begin
       // The first block of side 1 comes after all of side 0
       AssertEquals('logical track', Tracks, FImage.Disk.Side[1].Track[0].Logical);
       AssertTrue('next sector crosses sides', FImage.Disk.GetNextLogicalSector(
-        FImage.Disk.Side[0].Track[Tracks - 1].Sector[17]) =
-        FImage.Disk.Side[1].Track[0].Sector[0]);
+        FImage.Disk.Side[0].Track[Tracks - 1].GetLogicalSectorByID(17)) =
+        FImage.Disk.Side[1].Track[0].GetLogicalSectorByID(0));
 
       ReadDirectory;
       AssertBytes(Format('%d tracks', [Tracks]), Data, FFiles[0].GetData(False));
@@ -839,7 +901,7 @@ begin
     for Track := 0 to 39 do
       for Index := 0 to 17 do
         Move(Builder.Bytes[(Track * 18 + Index) * 256],
-          FImage.Disk.Side[0].Track[Track].Sector[Index].Data, 256);
+          FImage.Disk.Side[0].Track[Track].GetLogicalSectorByID(1 + Index).Data, 256);
   finally
     Formatter.Free;
     Builder.Free;
@@ -905,7 +967,7 @@ begin
 
   // A file on sectors the image does not have says so, and the same file system
   // sees the change when it is listed again
-  FImage.Disk.Side[0].Track[0].Sectors := 9;
+  FImage.Disk.Side[0].Track[0].GetLogicalSectorByID(9).ID := 200;
   ReadDirectory;
   AssertEquals('Data (incomplete)', FFiles[0].Meta);
   AssertEquals(600, Length(FFiles[0].GetData(False)));
@@ -945,7 +1007,10 @@ begin
   AssertEquals($FF, Boot.Data[31]);
   AssertEquals($FF, Boot.Data[255]);
 
-  Catalogue := FImage.Disk.Side[0].Track[0].Sector[1];
+  AssertEquals('first cylinder', FirstCylinderOrder, PhysicalOrder(0, 0));
+  AssertEquals('second cylinder', SecondCylinderOrder, PhysicalOrder(0, 1));
+
+  Catalogue := FImage.Disk.Side[0].Track[0].GetLogicalSectorByID(1);
   for Idx := 0 to 15 do
   begin
     AssertEquals(Format('label byte %d', [Idx]), LabelEntry[Idx], Catalogue.Data[Idx]);
@@ -976,11 +1041,14 @@ begin
       if Sides[Idx] = dsSideSingle then SideCount := 1 else SideCount := 2;
       FreeAndNil(FImage);
       FImage := NewDisk(Tracks, Sides[Idx]);
+      // The skew goes by cylinder, however the two sides are numbered
+      AssertEquals('formatted', SecondCylinderOrder, PhysicalOrder(SideCount - 1, 1));
       SaveAs(TempName('.out.opd'), diRawOPD);
       Reopen(TempName('.out.opd'));
       AssertEquals('size', Tracks * SideCount * 18 * 256, FImage.FileSize);
       AssertEquals(OpusFormatName, FImage.Disk.DetectFormat);
       AssertEquals('no warnings', '', FImage.Messages.Text);
+      AssertEquals('reopened', SecondCylinderOrder, PhysicalOrder(SideCount - 1, 1));
       ReadDirectory;
       AssertEquals('tracks', Tracks, FFileSystem.Geometry.Tracks);
       AssertEquals('sides', SideCount, FFileSystem.Geometry.Sides);
