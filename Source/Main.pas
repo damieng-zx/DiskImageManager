@@ -2375,27 +2375,9 @@ procedure TfrmMain.dlgFindFind(Sender: TObject);
 var
   StartSector, FoundSector: TDSKSector;
   Node: TTreeNode;
-  Obj: TObject;
 begin
-  if (tvwMain.Selected = nil) or (tvwMain.Selected.Data = nil) then exit;
-
-  // Find out where to start searching. Each starting point may hold nothing to
-  // search: an image with no sectors, an empty side, an unformatted track.
-  Obj := TObject(tvwMain.Selected.Data);
-  StartSector := nil;
-  if Obj.ClassType = TDSKImage then
-    StartSector := TDSKImage(Obj).Disk.GetFirstSector();
-  if Obj.ClassType = TDSKDisk then
-    StartSector := TDSKDisk(Obj).GetFirstSector();
-  if Obj.ClassType = TDSKSide then
-    with TDSKSide(Obj) do
-      if (Tracks > 0) and (Track[0].Sectors > 0) then
-        StartSector := Track[0].Sector[0];
-  if Obj.ClassType = TDSKTrack then
-    if TDSKTrack(Obj).Sectors > 0 then
-      StartSector := TDSKTrack(Obj).Sector[0];
-  if Obj.ClassType = TDSKSector then
-    StartSector := TDSKSector(Obj);
+  if tvwMain.Selected = nil then exit;
+  StartSector := FirstSearchSector(TObject(tvwMain.Selected.Data));
 
   if StartSector = nil then
     exit;

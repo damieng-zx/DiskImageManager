@@ -63,6 +63,7 @@ type
   protected
     procedure TearDown; override;
   published
+    procedure TestSearchStartsAtLowestIDOnSkewedTrack;
     procedure TestBootSectorGeometry;
     procedure TestBlocksStartAtSectorOneAndFillSideZeroFirst;
     procedure TestImageGeometryComesFromTheBootSectorOrTheSize;
@@ -397,6 +398,29 @@ begin
   // So saving it puts the sectors back where the file had them
   SaveAs(TempName('.out.opd'), diRawOPD);
   AssertBytes('saved again', ReadBytes(TempName('.opd')), ReadBytes(TempName('.out.opd')));
+end;
+
+procedure TOpusFileSystemTest.TestSearchStartsAtLowestIDOnSkewedTrack;
+var
+  Track: TDSKTrack;
+  First, Later: TDSKSector;
+  Marker: ansistring;
+begin
+  FImage := NewDisk(40, dsSideSingle);
+  Track := FImage.Disk.Side[0].Track[1];
+  AssertEquals('first physical sector', 17, Track.Sector[0].ID);
+  First := Track.GetLogicalSectorByID(0);
+  Later := FImage.Disk.Side[0].Track[2].GetLogicalSectorByID(0);
+  Marker := 'OPUS-SEARCH';
+  Move(Marker[1], First.Data[0], Length(Marker));
+  Move(Marker[1], Later.Data[0], Length(Marker));
+  AssertTrue('track search includes ID 0',
+    FImage.FindText(FirstSearchSector(Track), Marker, True) = First);
+  AssertTrue('explicit sector selection stays put',
+    FirstSearchSector(Track.Sector[0]) = Track.Sector[0]);
+  AssertTrue('find next advances', FImage.FindText(First, Marker, True, False) = Later);
+  Track.Unformat;
+  AssertTrue('empty track', FirstSearchSector(Track) = nil);
 end;
 
 procedure TOpusFileSystemTest.TestBootSectorGeometry;
