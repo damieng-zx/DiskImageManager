@@ -555,6 +555,8 @@ const
   // FileSystem
   DirEntSize = 32;
 
+function FirstSearchSector(Selection: TObject): TDSKSector;
+
 // A track's data rate and recording mode come from a byte on the disk or from
 // a combo box that answers -1 when nothing is picked, and both are wider than
 // the enums they are cast to. An ordinal the enum has no value for then indexes
@@ -918,6 +920,25 @@ begin
   Result := False;
 end;
 
+function FirstSearchSector(Selection: TObject): TDSKSector;
+begin
+  Result := nil;
+  if Selection is TDSKImage then
+    Selection := TDSKImage(Selection).Disk;
+  if Selection is TDSKDisk then
+  begin
+    if TDSKDisk(Selection).Sides = 0 then exit;
+    Selection := TDSKDisk(Selection).Side[0];
+  end;
+  if Selection is TDSKSide then
+    Selection := TDSKSide(Selection).SafeTrack(0);
+  // Find advances in ID order, regardless of the physical interleave.
+  if Selection is TDSKTrack then
+    Result := TDSKTrack(Selection).GetFirstLogicalSector
+  else if Selection is TDSKSector then
+    Result := TDSKSector(Selection);
+end;
+
 function TDSKImage.FindText(From: TDSKSector; Text: string; CaseSensitive: boolean;
   IncludeFrom: boolean): TDSKSector;
 var
@@ -926,10 +947,8 @@ begin
   Result := nil;
   if From = nil then
   begin
-    if (Length(Disk.Side) = 0) or (Length(Disk.Side[0].Track) = 0) or
-       (Length(Disk.Side[0].Track[0].Sector) = 0) then
-      exit;
-    NextSector := Disk.Side[0].Track[0].Sector[0];
+    NextSector := FirstSearchSector(Self);
+    if NextSector = nil then exit;
   end
   else if IncludeFrom then
     NextSector := From
