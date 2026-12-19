@@ -1769,6 +1769,7 @@ var
   FileSize: int64;
   TempFileName: string;
   WideTempName, WideSaveName: WideString;
+  PreviousMessages: integer;
 begin
   Result := False;
   if Corrupt then
@@ -1777,6 +1778,7 @@ begin
     exit;
   end;
 
+  PreviousMessages := Messages.Count;
   // Keep the output beside the destination so the final replacement stays on
   // the same volume. GetTempFileName reserves a unique name for this save.
   TempFileName := SysUtils.GetTempFileName(ExtractFilePath(ExpandFileName(SaveFileName)), 'DIM');
@@ -1814,7 +1816,12 @@ begin
   end;
 
   if not Result then
-    MessageDlg('Could not save file. Save aborted.', mtError, [mbOK], 0)
+  begin
+    if Messages.Count > PreviousMessages then
+      MessageDlg('Could not save file', Messages[Messages.Count - 1], mtError, [mbOK], 0)
+    else
+      MessageDlg('Could not save file. Save aborted.', mtError, [mbOK], 0);
+  end
   else
   if not Copy then
   begin
@@ -1832,7 +1839,7 @@ var
   Track: TDSKTrack;
   Sector: TDSKSector;
   NormalizedComment: ansistring;
-  SideCount, TrackCount: integer;
+  SideCount, TrackCount, SectorID, TrackDataSize: integer;
 begin
   Result := False;
 
@@ -1847,6 +1854,46 @@ begin
   if SaveFileFormat = diRawOPD then
   begin
     Result := GetOPDLayout(SideCount, TrackCount);
+    exit;
+  end;
+
+  // Raw MGT containers have fixed slots and no directory of sector IDs.
+  // Every slot must map to exactly one complete sector on the source disk.
+  if SaveFileFormat in [diRawMGT, diRawIMG, diRawSAD] then
+  begin
+    if Disk.Sides <> MGTSides then
+    begin
+      Messages.Add('An MGT image needs two sides.');
+      exit;
+    end;
+    for Side in Disk.Side do
+    begin
+      if Side.Tracks <> MGTTracks then
+      begin
+        Messages.Add('An MGT image needs 80 tracks on each side.');
+        exit;
+      end;
+      for Track in Side.Track do
+      begin
+        if Track.Sectors <> MGTSectorsPerTrack then
+        begin
+          Messages.Add(SysUtils.Format('Side %d track %d needs exactly 10 sectors for MGT.',
+            [Track.Side, Track.Track]));
+          exit;
+        end;
+        for SectorID := 1 to MGTSectorsPerTrack do
+        begin
+          Sector := Track.GetLogicalSectorByID(SectorID);
+          if (Sector = nil) or (Sector.DataSize <> MGTSectorSize) then
+          begin
+            Messages.Add(SysUtils.Format('Side %d track %d needs a 512-byte sector with ID %d for MGT.',
+              [Track.Side, Track.Track, SectorID]));
+            exit;
+          end;
+        end;
+      end;
+    end;
+    Result := True;
     exit;
   end;
 
@@ -1910,10 +1957,11 @@ begin
       // A header records a track's size in 256-byte blocks, in one byte per
       // track for extended and one word for the whole disk for standard, so a
       // track past that cannot be described in either
-      if GetTrackFileSize(Track.Size) > MaxTrackFileSize then
+      TrackDataSize := GetTrackFileDataSize(Track, SaveFileFormat);
+      if GetTrackFileSize(TrackDataSize) > MaxTrackFileSize then
       begin
         Messages.Add(SysUtils.Format('Side %d track %d holds %d bytes, more than the %d a track can be described as.',
-          [Track.Side, Track.Logical, Track.Size, MaxTrackFileSize - TrackBlockSize]));
+          [Track.Side, Track.Logical, TrackDataSize, MaxTrackFileSize - TrackBlockSize]));
         exit;
       end;
     end;
@@ -2143,19 +2191,15 @@ end;
 
 // Save a raw MGT/SAM image: 2 sides x 80 tracks x 10 sectors x 512 bytes, in
 // the track order the format keeps them in, behind a header for SAD. Sectors
-// are written in ID order 1..10; anything missing is written as 512 filler
-// bytes so the sectors always come to exactly MGTRawSize.
+// are written in ID order 1..10 after checking the entire layout.
 function TDSKImage.SaveFileRaw(DiskFile: TFileStream; SaveFileFormat: TDSKImageFormat): boolean;
-const
-  MGTFirstSectorID = 1;
 var
-  Index, SIdx, TIdx, SectorID, ByteIdx: integer;
-  Blank: array[0..MGTSectorSize - 1] of byte;
+  Index, SIdx, TIdx, SectorID: integer;
   SADHeader: array[0..SADHeaderSize - 1] of byte;
-  Sector: TDSKSector;
   Track: TDSKTrack;
 begin
-  FillChar(Blank, SizeOf(Blank), 0);
+  Result := CanSave(SaveFileFormat);
+  if not Result then exit;
 
   if SaveFileFormat = diRawSAD then
   begin
@@ -2166,31 +2210,10 @@ begin
   for Index := 0 to MGTSides * MGTTracks - 1 do
   begin
     GetRawTrackPosition(SaveFileFormat, Index, SIdx, TIdx);
-    Track := nil;
-    if (SIdx < Disk.Sides) and (TIdx < Disk.Side[SIdx].Tracks) then
-      Track := Disk.Side[SIdx].Track[TIdx];
-
-    for SectorID := MGTFirstSectorID to MGTFirstSectorID + MGTSectorsPerTrack - 1 do
-    begin
-      Sector := nil;
-      if Track <> nil then
-        Sector := Track.GetLogicalSectorByID(SectorID);
-
-      if (Sector <> nil) and (Sector.DataSize >= MGTSectorSize) then
-        DiskFile.WriteBuffer(Sector.Data, MGTSectorSize)
-      else if Sector <> nil then
-      begin
-        // Short sector: write what we have, then pad to 512.
-        DiskFile.WriteBuffer(Sector.Data, Sector.DataSize);
-        for ByteIdx := Sector.DataSize to MGTSectorSize - 1 do
-          DiskFile.WriteByte(0);
-      end
-      else
-        DiskFile.WriteBuffer(Blank, MGTSectorSize);
-    end;
+    Track := Disk.Side[SIdx].Track[TIdx];
+    for SectorID := 1 to MGTSectorsPerTrack do
+      DiskFile.WriteBuffer(Track.GetLogicalSectorByID(SectorID).Data, MGTSectorSize);
   end;
-
-  Result := True;
 end;
 
 // The sides and tracks an Opus image of this disk would hold. A raw image has

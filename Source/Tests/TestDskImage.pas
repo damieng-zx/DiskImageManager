@@ -38,7 +38,9 @@ type
     procedure TestFormattedCapacity;
     procedure TestTrackSizeAbove64KiB;
     procedure TestRoundTripExtendedDSK;
+    procedure TestStandardSaveChecksPaddedSize;
     procedure TestRoundTripStandardDSK;
+    procedure TestRawSaveRequiresMGTLayout;
     procedure TestRoundTripMGT;
     procedure TestLoadUppercaseGzippedMGT;
     procedure TestMGTLogicalSectorWalkReachesSideOne;
@@ -100,6 +102,64 @@ type
   end;
 
 implementation
+
+procedure TDskImageTest.TestStandardSaveChecksPaddedSize;
+var
+  Img: TDSKImage;
+  Track: TDSKTrack;
+begin
+  Img := MakeFormatted(0);
+  try
+    Track := Img.Disk.Side[0].Track[0];
+    Track.Sector[0].FDCSize := 8;
+    AssertTrue('one large size code fits', Img.CanSave(diStandardDSK));
+    Track.Sector[1].FDCSize := 8;
+    AssertFalse('two padded sectors exceed the size word', Img.CanSave(diStandardDSK));
+    AssertTrue('extended stores the actual lengths', Img.CanSave(diExtendedDSK));
+  finally
+    Img.Free;
+  end;
+end;
+
+procedure TDskImageTest.TestRawSaveRequiresMGTLayout;
+const
+  Formats: array[0..2] of TDSKImageFormat = (diRawMGT, diRawIMG, diRawSAD);
+var
+  Img: TDSKImage;
+  Fmt: TDSKImageFormat;
+  Track: TDSKTrack;
+begin
+  Img := MakeFormatted(3); // CPC Data, sector IDs start at $C1
+  try
+    for Fmt in Formats do
+      AssertFalse('CPC data would be discarded', Img.CanSave(Fmt));
+  finally
+    Img.Free;
+  end;
+
+  Img := MakeFormatted(8);
+  try
+    Track := Img.Disk.Side[1].Track[79];
+    for Fmt in Formats do
+    begin
+      AssertTrue('complete MGT', Img.CanSave(Fmt));
+      Track.Sector[0].ID := Track.Sector[1].ID;
+      AssertFalse('duplicate ID', Img.CanSave(Fmt));
+      Track.Sector[0].ID := 1;
+      Track.Sector[0].DataSize := 511;
+      AssertFalse('short sector', Img.CanSave(Fmt));
+      Track.Sector[0].DataSize := 513;
+      AssertFalse('long sector', Img.CanSave(Fmt));
+      Track.Sector[0].DataSize := 512;
+    end;
+    Track.Sectors := 11;
+    AssertFalse('extra sector', Img.CanSave(diRawMGT));
+    Track.Sectors := 9;
+    AssertFalse('missing sector', Img.CanSave(diRawMGT));
+  finally
+    Img.Free;
+  end;
+end;
 
 function TDskImageTest.MakeFormatted(FormatIndex: integer): TDSKImage;
 var
