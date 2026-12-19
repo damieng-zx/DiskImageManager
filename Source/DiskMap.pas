@@ -251,16 +251,15 @@ begin
   Sector := Hit.Sector;
 
   // Build the header and the label/value rows for the hit kind
+  Header := Format('Side %d  ·  Track %d', [Hit.Side + 1, Hit.TrackIndex]);
   if Hit.Kind = hkTrack then
   begin
-    Header := Format('Side %d  ·  Track %d', [Hit.Side, Hit.TrackIndex]);
     AddRow('Status', 'Unformatted');
     AddRow('Sectors', '0');
   end
   else
   begin
-    Header := Format('Side %d  ·  Track %d  ·  Sector %d',
-      [Hit.Side, Hit.TrackIndex, Hit.SectorIndex]);
+    Header := Header + Format('  ·  Sector %d', [Hit.SectorIndex]);
     AddRow('Sector ID', IntToStr(Sector.ID));
     AddRow('Status', DSKSectorStatus[Sector.Status]);
     AddRow('Size', Format('%d bytes', [Sector.DataSize]));
