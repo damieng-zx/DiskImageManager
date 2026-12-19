@@ -178,6 +178,30 @@ To be able to build and visually edit the forms you will need to install the sup
 
 ![MSX SCREEN 2 viewer — BEX.SC2](screenshots/msx-screen.png)
 
+### ZX Spectrum SCREEN$ viewer
+
+![Pac-Mania loading screen at 2× zoom](screenshots/spectrum-screen.png)
+
+### Amstrad CPC screen viewer
+
+![Chimera loading screen in Mode 0](screenshots/cpc-screen.png)
+
+### Sinclair BASIC viewer
+
+![The game selection menu from 4 Soccer Simulators](screenshots/spectrum-basic.png)
+
+### Locomotive BASIC viewer
+
+![INVAD.BAS from 3D Quark Invaders](screenshots/cpc-basic.png)
+
+### MSX BASIC viewer
+
+![STARS.BAS from the Starburst demo disk](screenshots/msx-basic.png)
+
+### Z80 disassembly
+
+![FORMAT.BIN from 3D Construction Kit at address $8000](screenshots/z80-disassembly.png)
+
 ## Future plans
 
 - File property sheet to view/modify directory entry and headers
