@@ -90,6 +90,7 @@ type
     procedure TestSpecificationDefaultsAndWriteRoundTrip;
     procedure TestLoadedImageIsNotChanged;
     procedure TestSectorEditMarksImageChanged;
+    procedure TestFormattingAnEmptySectorUsesFillByte;
     procedure TestSectorFillMarksImageChanged;
     procedure TestTrackUnformatMarksImageChanged;
     procedure TestStandardSaveWritesLengthedSectorsAtTheirSizeCode;
@@ -1574,6 +1575,36 @@ begin
     Img.IsChanged := False;
     Img.Disk.Side[0].Track[0].Sector[0].IsChanged := True;
     AssertEquals('a changed sector is a changed image', True, Img.IsChanged);
+  finally
+    Img.Free;
+  end;
+end;
+
+procedure TDskImageTest.TestFormattingAnEmptySectorUsesFillByte;
+var
+  Img: TDSKImage;
+  Sec: TDSKSector;
+  Idx: integer;
+begin
+  Img := MakeFormatted(0);
+  try
+    Sec := Img.Disk.Side[0].Track[0].Sector[0];
+    Sec.Data[200] := 42;
+    Sec.Unformat;
+    Img.IsChanged := False;
+    Sec.ResizeData(512, $A5, $FF);
+    AssertTrue('image changed', Img.IsChanged);
+    AssertEquals('formatted length', 512, Sec.DataSize);
+    for Idx := 0 to 511 do
+      AssertEquals('filled from the first byte', $A5, Sec.Data[Idx]);
+
+    Sec.Data[0] := 42;
+    Sec.ResizeData(256, $A5, $FF);
+    Sec.ResizeData(512, $A5, $FF);
+    AssertEquals('old data kept', 42, Sec.Data[0]);
+    AssertEquals('end of old data', $A5, Sec.Data[255]);
+    AssertEquals('first new byte padded', $FF, Sec.Data[256]);
+    AssertEquals('last new byte padded', $FF, Sec.Data[511]);
   finally
     Img.Free;
   end;
