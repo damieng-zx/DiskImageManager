@@ -232,6 +232,7 @@ var
   end;
 
 begin
+  Input := nil;
   SetLength(Input, Src.Size - Src.Position);
   if Length(Input) > 0 then
     Src.ReadBuffer(Input[0], Length(Input));
@@ -527,6 +528,7 @@ var
   end;
 
 begin
+  Input := nil;
   SetLength(Input, Src.Size - Src.Position);
   if Length(Input) = 0 then exit; // LZHUF.C would send a stray space for nothing
   Src.ReadBuffer(Input[0], Length(Input));

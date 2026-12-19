@@ -47,6 +47,7 @@ begin
       Src.WriteBuffer(Input[0], Length(Input));
     Src.Position := 0;
     LZHufCompress(Src, Dest);
+    Result := nil;
     SetLength(Result, Dest.Size);
     if Dest.Size > 0 then
       Move(Dest.Memory^, Result[0], Dest.Size);
@@ -69,6 +70,7 @@ begin
       Src.WriteBuffer(Packed_[0], Length(Packed_));
     Src.Position := 0;
     LZHufDecompress(Src, Dest);
+    Result := nil;
     SetLength(Result, Dest.Size);
     if Dest.Size > 0 then
       Move(Dest.Memory^, Result[0], Dest.Size);
@@ -102,6 +104,7 @@ procedure TLZHufTest.TestRoundTripSingleByte;
 var
   Input: TBytes;
 begin
+  Input := nil;
   SetLength(Input, 1);
   Input[0] := $42;
   AssertSameBytes('one byte', Input, RoundTrip(Input));
@@ -116,6 +119,7 @@ var
 begin
   for Len := 1 to 300 do
   begin
+    Input := nil;
     SetLength(Input, Len);
     for Idx := 0 to Len - 1 do
       Input[Idx] := (Idx * 7 + Len) mod 5;
@@ -127,6 +131,7 @@ procedure TLZHufTest.TestRoundTripRepeatedByte;
 var
   Input: TBytes;
 begin
+  Input := nil;
   SetLength(Input, 65536);
   FillChar(Input[0], Length(Input), $E5);
   AssertSameBytes('64K of E5', Input, RoundTrip(Input));
@@ -138,6 +143,7 @@ var
   Idx: integer;
   Seed: longword;
 begin
+  Input := nil;
   SetLength(Input, 20000);
   Seed := 12345;
   for Idx := 0 to High(Input) do
@@ -156,6 +162,7 @@ var
 begin
   // More than MaxFreq symbols are processed, forcing THuffTree.Reconst while
   // using reproducible incompressible data rather than a repetition-heavy run.
+  Input := nil;
   SetLength(Input, 40000);
   Seed := $13579BDF;
   for Idx := 0 to High(Input) do
@@ -179,6 +186,7 @@ begin
   for Idx := 1 to 800 do
     Text := Text + Format('Line %d of a CP/M directory listing; ', [Idx * 37 mod 101]);
   AssertTrue('past the 4K window', Length(Text) > 3 * 4096);
+  Input := nil;
   SetLength(Input, Length(Text));
   Move(Text[1], Input[0], Length(Text));
   AssertSameBytes('text', Input, RoundTrip(Input));
@@ -188,6 +196,7 @@ procedure TLZHufTest.TestRepetitiveInputShrinks;
 var
   Input: TBytes;
 begin
+  Input := nil;
   SetLength(Input, 65536);
   FillChar(Input[0], Length(Input), 0);
   AssertTrue('64K of zeros compresses below 4K', Length(Compress(Input)) < 4096);
@@ -202,6 +211,7 @@ var
 begin
   // A deterministic noise window followed by 64 three-byte matches at each
   // position band (0..63). This exercises the complete 3-8 bit prefix table.
+  Input := nil;
   SetLength(Input, 8192);
   Seed := $2468ACE1;
   for Idx := 0 to High(Input) do
@@ -286,9 +296,11 @@ begin
     Src.Position := 0;
     LZHufDecompress(Src, Dest);
     AssertEquals('full decoded fixture size', 134, Dest.Size);
+    Expected := nil;
     SetLength(Expected, Length(ExpectedHex) div 2);
     for Idx := 0 to High(Expected) do
       Expected[Idx] := StrToInt('$' + Copy(ExpectedHex, Idx * 2 + 1, 2));
+    Actual := nil;
     SetLength(Actual, Dest.Size);
     Move(Dest.Memory^, Actual[0], Dest.Size);
     AssertSameBytes('complete Teledisk decompressed payload', Expected, Actual);

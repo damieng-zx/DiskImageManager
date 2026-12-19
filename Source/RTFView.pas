@@ -1,6 +1,9 @@
 unit RTFView;
 
 {$MODE Delphi}
+// Pointers travel through window messages as WPARAM and LPARAM, which are
+// pointer sized, so the casts are portable
+{$WARN 4055 OFF}
 
 {
   Disk Image Manager - Minimal RichEdit viewer wrapper
@@ -227,6 +230,7 @@ function TRTFViewer.SelectedText(const Range: TCharRange): UnicodeString;
 var
   Buffer: array of widechar;
 begin
+  Buffer := nil;
   SetLength(Buffer, Range.cpMax - Range.cpMin + 1);
   SendMessageW(FHandle, EM_GETSELTEXT, 0, LPARAM(@Buffer[0]));
   // The control ends each line with a carriage return alone

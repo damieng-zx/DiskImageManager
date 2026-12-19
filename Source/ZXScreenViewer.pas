@@ -15,7 +15,7 @@ interface
 
 uses
   Classes, SysUtils, Types, Forms, Controls, Graphics, ExtCtrls, ComCtrls,
-  StdCtrls, Buttons, Menus, DskImage, FileSystem, DIMUtils, Utils, SpectrumScreen;
+  StdCtrls, Buttons, Menus, DskImage, DIMUtils, Utils, SpectrumScreen;
 
 type
 

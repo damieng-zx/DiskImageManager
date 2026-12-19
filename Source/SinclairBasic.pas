@@ -28,7 +28,6 @@ type
     function RTFStart(const Colours: string = ''): string;
     function IsKeyword(B: byte; InString: boolean): boolean;
     function GetTokenText(Token: byte): string;
-    function DecodeSpectrumIntegral(const Bytes: array of byte): string;
     function DecodeSpectrumFloat(const Bytes: array of byte): string;
     function DecodeLine(const Data: array of byte; StartPos, Length: integer): string;
     function DecodeLineRTF(const Data: array of byte; StartPos, Length: integer): string;
@@ -165,7 +164,6 @@ var
   Used: array of boolean;
   Idx, Slot, Best, BestLength, Matched: integer;
   AfterSpace: boolean;
-  Printed: string;
   Value: byte;
 
   // How much of the name at Idx is the printed form, or 0 when it is not there.
@@ -273,34 +271,6 @@ begin
   else
     Result := Format('?%02X?', [Token]);
   end;
-end;
-
-function TSinclairBasicParser.DecodeSpectrumIntegral(const Bytes: array of byte): string;
-var
-  SignByte: byte;
-  Low, High: word;
-  UnsignedValue: word;
-  Value: integer;
-begin
-  if Length(Bytes) < 5 then
-  begin
-    Result := '';
-    Exit;
-  end;
-
-  // Format: [0, sign_byte, low, high, 0]
-  // Skip display - the ASCII representation precedes this
-  SignByte := Bytes[1];
-  Low := Bytes[2];
-  High := Bytes[3];
-  UnsignedValue := Low or (High shl 8);
-
-  if SignByte = $FF then
-    Value := integer(UnsignedValue) - 65536
-  else
-    Value := UnsignedValue;
-
-  Result := '';  // Don't output - the number is already in ASCII form before this marker
 end;
 
 function TSinclairBasicParser.DecodeSpectrumFloat(const Bytes: array of byte): string;

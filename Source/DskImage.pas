@@ -14,7 +14,7 @@ unit DskImage;
 interface
 
 uses
-  DSKFormat, TeleDisk, DIMUtils, Classes, Dialogs, SysUtils, Math, Character, ZStream;
+  DSKFormat, TeleDisk, DIMUtils, Classes, Dialogs, SysUtils, Math, Character;
 
 const
   MaxSectorSize = 32768;
@@ -603,8 +603,11 @@ uses FormatAnalysis, LZHuf, DiskArchive, OpusFileSystem, RawImage, FAT12FileSyst
 
 // The SAD header for the geometry this app reads and writes
 procedure BuildSADHeader(out Header: array of byte);
+var
+  Idx: integer;
 begin
-  FillChar(Header[0], SADHeaderSize, 0);
+  for Idx := 0 to SADHeaderSize - 1 do
+    Header[Idx] := 0;
   Move(SADSignature[1], Header[0], Length(SADSignature));
   Header[18] := MGTSides;
   Header[19] := MGTTracks;
@@ -1579,6 +1582,7 @@ begin
         Fail('Comment ran past the end of the file.');
         exit;
       end;
+      CommentText := '';
       SetLength(CommentText, CommentHeader.Length);
       if not Fetch(PAnsiChar(CommentText)^, CommentHeader.Length) then
       begin
@@ -1729,6 +1733,7 @@ begin
               exit;
             end;
             FieldLength := LEtoN(FieldLength);
+            Field := nil;
             SetLength(Field, FieldLength);
             if not Fetch(Field[0], FieldLength) then
             begin
@@ -4157,6 +4162,7 @@ begin
   LastSectorID := FirstSector;
 
   SetLength(FSectorIDs, SectorsPerTrack);
+  Taken := nil;
   SetLength(Taken, SectorsPerTrack);
   for EIdx := 0 to SectorsPerTrack - 1 do
   begin

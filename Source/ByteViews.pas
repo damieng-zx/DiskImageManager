@@ -285,6 +285,7 @@ begin
   // Instructions average a little under two bytes
   Colour := Length(Data) div 2 < ColouredLineLimit;
 
+  Sorted := nil;
   SetLength(Sorted, Length(SyncPoints));
   for Idx := 0 to High(SyncPoints) do
   begin

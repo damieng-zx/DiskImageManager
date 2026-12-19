@@ -240,7 +240,7 @@ end;
 
 function OpusBootGeometry(const Boot: array of byte; out Geometry: TOpusGeometry): boolean;
 begin
-  FillChar(Geometry, SizeOf(Geometry), 0);
+  Geometry := Default(TOpusGeometry);
   Result := False;
   if Length(Boot) < 5 then exit;
   if (Boot[2] < 1) or (Boot[2] > MaxOpusTracks) or
@@ -277,7 +277,7 @@ begin
     if Geometry.Capacity = FileSize then exit(True);
   end;
 
-  FillChar(Geometry, SizeOf(Geometry), 0);
+  Geometry := Default(TOpusGeometry);
   Result := False;
 end;
 
@@ -297,7 +297,7 @@ function BootSectorGeometry(Sector: TDSKSector; out Geometry: TOpusGeometry): bo
 var
   Boot: array[0..4] of byte;
 begin
-  FillChar(Geometry, SizeOf(Geometry), 0);
+  Geometry := Default(TOpusGeometry);
   if (Sector = nil) or (Sector.DataSize < SizeOf(Boot)) then exit(False);
   Move(Sector.Data, Boot, SizeOf(Boot));
   Result := OpusBootGeometry(Boot, Geometry);
@@ -437,7 +437,8 @@ var
   Idx, Count: integer;
   Value: byte;
 begin
-  FillChar(Stored[0], OpusNameLength, Ord(' '));
+  for Count := 0 to OpusNameLength - 1 do
+    Stored[Count] := Ord(' ');
   Count := 0;
   Idx := 1;
   while Idx <= Length(Name) do

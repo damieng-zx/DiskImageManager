@@ -503,6 +503,7 @@ begin
   P := TSinclairBasicParser.Create(sbMode128K);
   try
     // A graphic and a backslash, then enough text to pass the limit
+    Data := nil;
     SetLength(Data, 200 * 1024);
     FillChar(Data[0], Length(Data), Ord('x'));
     Data[0] := $90;

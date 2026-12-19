@@ -161,6 +161,7 @@ begin
 
   // Raw
   for Idx := 0 to 255 do Data[Idx] := Idx;
+  Field := nil;
   SetLength(Field, 257);
   Field[0] := TD0EncodingRaw;
   Move(Data, Field[1], 256);

@@ -90,6 +90,7 @@ function TAmstradBasicParser.DeprotectData(const Data: array of byte): TDiskByte
 var
   I: integer;
 begin
+  Result := nil;
   SetLength(Result, System.Length(Data));
   for I := 0 to High(Result) do
     Result[I] := Data[I] xor ProtectedBasicKey[I and $7F];
