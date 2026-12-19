@@ -194,8 +194,6 @@ end;
 procedure TfrmSectorProperties.MakeChanges;
 var
   FIdx: integer;
-  OldLength: word;
-  SecData: array[0..MaxSectorSize] of byte;
 begin
   if FSector = nil then exit;
 
@@ -206,24 +204,9 @@ begin
       ID := udSectorID.Position;
       IndexPointOffset := IntStr(edtIndexPos.Text);
 
-      // Status
-      if (SecStat = ssFormattedBlank) or (SecStat = ssFormattedFilled) then
+      if (DataSize > 0) and (SecStat in [ssFormattedBlank, ssFormattedFilled]) then
         FillSector(udFill.Position);
-
-      // Changing size?
-      if DataSize <> word(udSize.Position) then
-      begin
-        if (DataSize < word(udSize.Position)) and (DataSize > 0) then
-        begin
-          Move(Data, SecData, DataSize);
-          OldLength := DataSize;
-          DataSize := word(udSize.Position);
-          FillSector(udPad.Position);
-          Move(SecData, Data, OldLength);
-        end
-        else
-          DataSize := udSize.Position;
-      end;
+      ResizeData(udSize.Position, udFill.Position, udPad.Position);
 
       // FDC data Size
       if FDCSize <> byte(udFDCSize.Position) then

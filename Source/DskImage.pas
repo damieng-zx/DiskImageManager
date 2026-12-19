@@ -360,6 +360,7 @@ type
     function GetCopy(Idx: integer): PByte;
 
     procedure FillSector(Filler: byte);
+    procedure ResizeData(NewSize: word; FillByte, PadByte: byte);
     procedure ResetFDC;
     procedure Unformat;
     function ParentImage: TDSKImage;
@@ -3477,6 +3478,24 @@ begin
     FillChar(Data, DataSize, Filler);
     IsChanged := True;
   end;
+end;
+
+procedure TDSKSector.ResizeData(NewSize: word; FillByte, PadByte: byte);
+begin
+  if NewSize = DataSize then exit;
+  if NewSize > MaxSectorSize then
+    raise ERangeError.CreateFmt('A sector can hold at most %d bytes.', [MaxSectorSize]);
+
+  // Unformatting leaves the old bytes in the buffer. Initialise the
+  // whole new sector on format and just the added bytes on extension.
+  if NewSize > DataSize then
+  begin
+    if DataSize = 0 then
+      PadByte := FillByte;
+    FillChar(Data[DataSize], NewSize - DataSize, PadByte);
+  end;
+  DataSize := NewSize;
+  IsChanged := True;
 end;
 
 procedure TDSKSector.Unformat;
