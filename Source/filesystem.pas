@@ -538,11 +538,11 @@ begin
   // +3DOS numbers the types as a tape does
   Tape.FileType := TTapeFileType(Stored[phType]);
   Tape.Param1 := ReadWordLE(Stored, phParam1);
-  if Tape.FileType = tfProgram then
-    Tape.Param2 := ReadWordLE(Stored, phParam2);
   // The length of the data as BASIC knows it, as far as the file goes
   Tape.Data := Copy(Stored, HeaderSize,
     Min(ReadWordLE(Stored, phLength), Length(Stored) - HeaderSize));
+  if Tape.FileType = tfProgram then
+    Tape.Param2 := Min(ReadWordLE(Stored, phParam2), Length(Tape.Data));
 
   // A tape name has ten characters, so a longer one does without its extension
   Name := FileName;
