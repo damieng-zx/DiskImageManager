@@ -32,6 +32,7 @@ type
     procedure TestPlus3DOSHeaderCarriesOverToTape;
     procedure TestOnlySpectrumFilesGoToTape;
     procedure TestPlus3DOSHeaderSizeClampedToCapacity;
+    procedure TestZeroPrefixIsNotAnAMSDOSHeader;
     procedure TestPlus3DOSBadChecksumDoesNotClaimHeader;
     procedure TestPlus3DOSGetDataClampedToBlocks;
     procedure TestPlus3DOSExactSizeKept;
@@ -270,6 +271,35 @@ begin
       FSys.Free;
     end;
   finally
+    Img.Free;
+  end;
+end;
+
+procedure TCPMFileSystemTest.TestZeroPrefixIsNotAnAMSDOSHeader;
+var
+  Img: TDSKImage;
+  FSys: TCPMFileSystem;
+  Files: TDirectory;
+  Data: TDiskByteArray;
+begin
+  Img := MakePCWDisk;
+  FSys := TCPMFileSystem.Create(Img.Disk);
+  try
+    PlantDirEntry(Img, 2, 0, 2);
+    FillChar(DataSector(Img).Data[0], 128, 0);
+    DataSector(Img).Data[128] := 42;
+    Files := FSys.Directory;
+    try
+      AssertEquals(1, Files.Count);
+      AssertFalse('zero prefix', Files[0].HasHeader);
+      Data := Files[0].GetData(False);
+      AssertEquals('both records kept', 256, Length(Data));
+      AssertTrue('contents unchanged', CompareMem(@Data[0], @DataSector(Img).Data[0], 256));
+    finally
+      FreeDirectory(Files);
+    end;
+  finally
+    FSys.Free;
     Img.Free;
   end;
 end;
