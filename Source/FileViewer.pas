@@ -47,12 +47,33 @@ procedure ShowBasicViewer(DiskImage: TDSKDisk; DiskFile: TDiskFile; const DiskNa
 procedure ShowStringArrayViewer(DiskImage: TDSKDisk; DiskFile: TDiskFile; const DiskName: string);
 procedure ShowTextViewer(DiskImage: TDSKDisk; DiskFile: TCPMFile; const DiskName: string);
 
+procedure ShowMSXBasicViewer(const Name, DiskName, Listing: string);
+
 implementation
 
 uses
   Windows;
 
 {$R *.lfm}
+
+procedure ShowMSXBasicViewer(const Name, DiskName, Listing: string);
+var
+  Viewer: TfrmFileViewer;
+begin
+  Viewer := TfrmFileViewer.Create(Application);
+  try
+    Viewer.FDiskName := DiskName;
+    Viewer.FFileName := Name;
+    Viewer.UpdateCaption;
+    Viewer.Caption := Viewer.Caption + ' - MSX BASIC';
+    Viewer.EnsureViewer;
+    Viewer.ShowRTF(Listing);
+    Viewer.Show;
+  except
+    Viewer.Free;
+    raise;
+  end;
+end;
 
 // A Spectrum decoder set in this machine's monospace font
 function NewSpectrumParser: TSinclairBasicParser;

@@ -17,7 +17,8 @@ uses
   DiskMap, DskImage, DIMUtils, Utils, NavigationHistory, About, Options, SectorProperties,
   TrackProperties, Settings, FileSystem, MGTFileSystem, OpusFileSystem, FAT12FileSystem, ListViewPresenter,
   Comparers, FileViewer, SinclairBasic, ZXScreenViewer, SpectrumScreen,
-  CPCScreenViewer, AmstradScreen, ShellDragDrop, DiskArchive, DataViewer, TapeImage,
+  CPCScreenViewer, AmstradScreen, MSXScreenViewer, MSXScreen, MSXBasic,
+  ShellDragDrop, DiskArchive, DataViewer, TapeImage,
   Classes, Graphics, SysUtils, Forms, Dialogs, Menus,
   ComCtrls, ExtCtrls, Controls, Contnrs,
   Clipbrd, StdCtrls, FileUtil, StrUtils, LazFileUtils, LConvEncoding, CommCtrl;
@@ -2631,6 +2632,31 @@ begin
   end;
 end;
 
+function ShowMSXFile(Item: TFAT12File; Image: TDSKImage): boolean;
+var
+  Data: TDiskByteArray;
+  Picture: TMSXScreen;
+  Layout: TFAT12Layout;
+  Listing, Ext: string;
+begin
+  Result := False;
+  if Item.Damaged or (Item.Size > 65536 + 7) then exit;
+  Ext := UpperCase(ExtractFileExt(Item.ShortName));
+  if not (Ext.StartsWith('.SC') or (Ext = '.BAS') or (Ext = '.LDR')) then exit;
+  Data := Item.GetData(False);
+  if Picture.Decode(Item.ShortName, Data) then
+  begin
+    TMSXScreenViewer.CreateScreen(Picture, Item.FileName, Image.DisplayName).Show;
+    exit(True);
+  end;
+  if Layout.Identify(Image.Disk) and
+    DecodeMSXBasic(Item.ShortName, Data, Layout.Platform(Image.Disk), MonoFontName, Listing) then
+  begin
+    ShowMSXBasicViewer(Item.FileName, Image.DisplayName, Listing);
+    exit(True);
+  end;
+end;
+
 // Show the selected file in the viewer made for what it holds, or else show
 // its bytes
 procedure TfrmMain.ShowFile(Sender: TObject);
@@ -2648,7 +2674,9 @@ begin
     Exit;
 
   Shown := False;
-  if DiskFile is TOpusFile then
+  if DiskFile is TFAT12File then
+    Shown := ShowMSXFile(TFAT12File(DiskFile), DiskImage)
+  else if DiskFile is TOpusFile then
     Shown := ShowOpusFile(TOpusFile(DiskFile), DiskImage.DisplayName)
   else if DiskFile is TMGTFile then
     Shown := ShowMGTFile(TMGTFile(DiskFile), DiskImage.DisplayName)

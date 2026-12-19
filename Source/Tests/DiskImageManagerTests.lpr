@@ -32,6 +32,7 @@ uses
   TestDiskArchive,
   TestOpusFileSystem,
   TestFAT12FileSystem,
+  TestMSX,
   TestZ80Disasm,
   TestByteViews,
   TestTapeImage;

@@ -36,6 +36,8 @@ These images are traditionally created with CPDRead under DOS but Simon Owen's m
 
 * Sinclair BASIC viewer with syntax highlighting
 * Amstrad (Locomotive) BASIC viewer with syntax highlighting
+* MSX BASIC listings from tokenised .bas and .ldr files and numbered ASCII .bas files on FAT12 disks
+* MSX BSAVE graphics for SCREEN 1–8 and 10–12 (.sc1 to .sc8, .sca, .scb, .scc), with zoom and native-size PNG/BMP export. The viewer shows the background and uses the embedded palette when available. It does not emulate sprites or display register changes.
 * Character (string) array viewer listing +3DOS DATA arrays
 * Plain text viewer for +3DOS custom file types
 * Spectrum SCREEN$ viewer with FLASH animation and zoom
@@ -92,6 +94,7 @@ Identification of copy-protection schemes both signed and somtimes unsigned:
 * Binary export/saving available for individual or all files with & without headers
 * Export Spectrum files to .tap tape images, keeping their type, autorun line, load address and array name
 * Rename files in place (CP/M)
+* Show the likely FAT12 platform (MSX-DOS, MS-DOS or Atari ST) from boot code and system files. Conflicting or inconclusive evidence leaves the platform unknown.
 * Detect unpartitioned FAT12 floppies, including MSX-DOS disks, from the sectors inside any supported image. List and extract files from the root and subdirectories, rename 8.3 files and delete files. Long filenames appear under their short aliases and are read-only. Damaged chains or mismatched FAT copies disable editing.
 * Can list and extract files from MGT +D, DISCiPLE, SAMDOS, MasterDOS and BDOS disks, recovering what it can from damaged sector chains
 * Can list and extract files from Opus Discovery disks, decoding their headers, and view their BASIC, string array and SCREEN$ files
