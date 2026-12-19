@@ -31,6 +31,7 @@ type
   published
     procedure TestPlus3DOSHeaderCarriesOverToTape;
     procedure TestOnlySpectrumFilesGoToTape;
+    procedure TestTruncatedBasicTapeLength;
     procedure TestPlus3DOSHeaderSizeClampedToCapacity;
     procedure TestZeroPrefixIsNotAnAMSDOSHeader;
     procedure TestPlus3DOSBadChecksumDoesNotClaimHeader;
@@ -237,6 +238,48 @@ begin
     AssertFalse('Amstrad', DiskFile.GetTapeFile(Tape));
   finally
     DiskFile.Free;
+  end;
+end;
+
+procedure TCPMFileSystemTest.TestTruncatedBasicTapeLength;
+var
+  Img: TDSKImage;
+  Sec: TDSKSector;
+  FSys: TCPMFileSystem;
+  Files: TDirectory;
+  Tape: TTapeFile;
+  Idx: integer;
+  Checksum: byte;
+begin
+  Img := MakePCWDisk;
+  FSys := TCPMFileSystem.Create(Img.Disk);
+  try
+    // One allocated 1 KiB block, including the 128-byte header.
+    PlantDirEntry(Img, 8, 0, 2);
+    Sec := DataSector(Img);
+    PlantPlus3DOSHeader(Sec, 2048);
+    Sec.Data[15] := 0;
+    Sec.Data[16] := $80;
+    Sec.Data[17] := $07; // 1920 bytes including variables
+    Sec.Data[18] := 20;
+    Sec.Data[21] := $07; // 1792 bytes of program
+    Checksum := 0;
+    for Idx := 0 to 126 do
+      Checksum := Checksum + Sec.Data[Idx];
+    Sec.Data[127] := Checksum;
+
+    Files := FSys.Directory;
+    try
+      AssertTrue(Files[0].GetTapeFile(Tape));
+      AssertEquals('autorun preserved', 20, Tape.Param1);
+      AssertEquals('available payload', 896, Length(Tape.Data));
+      AssertEquals('variables start within payload', Length(Tape.Data), Tape.Param2);
+    finally
+      FreeDirectory(Files);
+    end;
+  finally
+    FSys.Free;
+    Img.Free;
   end;
 end;
 
