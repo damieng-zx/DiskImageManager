@@ -11,6 +11,7 @@ These images are traditionally created with CPDRead under DOS but Simon Owen's m
 ### Images
 
 * Conversion between standard and extended image formats
+* Read and save linear raw floppy images (.dsk, .img, .ima, .st and .raw). Geometry comes from the BIOS parameter block or a conventional floppy size. Raw export writes the sectors in ID order and cannot preserve controller metadata.
 * Read and save MGT +D, DISCiPLE and SAM Coupe disk images in .mgt, .img and .sad form
 * Read and save Opus Discovery disk images (.opd, .opu)
 * Read and save Teledisk (.td0) images, including advanced compression
@@ -91,6 +92,7 @@ Identification of copy-protection schemes both signed and somtimes unsigned:
 * Binary export/saving available for individual or all files with & without headers
 * Export Spectrum files to .tap tape images, keeping their type, autorun line, load address and array name
 * Rename files in place (CP/M)
+* Detect unpartitioned FAT12 floppies, including MSX-DOS disks, from the sectors inside any supported image. List and extract files from the root and subdirectories, rename 8.3 files and delete files. Long filenames appear under their short aliases and are read-only. Damaged chains or mismatched FAT copies disable editing.
 * Can list and extract files from MGT +D, DISCiPLE, SAMDOS, MasterDOS and BDOS disks, recovering what it can from damaged sector chains
 * Can list and extract files from Opus Discovery disks, decoding their headers, and view their BASIC, string array and SCREEN$ files
 

@@ -14,7 +14,7 @@ unit ListViewPresenter;
 interface
 
 uses
-  DskImage, FileSystem, MGTFileSystem, OpusFileSystem, DIMUtils, Settings,
+  DskImage, FileSystem, MGTFileSystem, OpusFileSystem, FAT12FileSystem, DIMUtils, Settings,
   Classes, SysUtils, ComCtrls, Contnrs, Graphics, LConvEncoding, FGL;
 
 type
@@ -57,6 +57,7 @@ type
     procedure RefreshFiles(FileSystem: TCPMFileSystem);
     procedure RefreshFilesMGT(FileSystem: TMGTFileSystem);
     procedure RefreshFilesOpus(FileSystem: TOpusFileSystem);
+    procedure RefreshFilesFAT12(FileSystem: TFAT12FileSystem);
     procedure RefreshMessages(Messages: TStringList);
   end;
 
@@ -237,6 +238,7 @@ var
   SIdx: integer;
   Side: TDSKSide;
   ImageFormat, Protection, Features: string;
+  FAT: TFAT12Layout;
 begin
   SetListSimple;
   if Image <> nil then
@@ -295,6 +297,15 @@ begin
         else
           AddListInfo('Uniform layout', 'No');
         AddListInfo('Format analysis', Disk.DetectFormat);
+        if FAT.Identify(Disk) then
+        begin
+          AddListInfo('Bytes per sector', StrInt(FAT.Geometry.SectorSize));
+          AddListInfo('Sectors per track', StrInt(FAT.Geometry.PerTrack));
+          AddListInfo('FAT copies', StrInt(FAT.FATCount));
+          AddListInfo('Root directory entries', StrInt(FAT.RootEntries));
+          AddListInfo('Cluster size', StrFileSize(FAT.ClusterSize));
+          AddListInfo('Data clusters', StrInt(FAT.Clusters));
+        end;
         Protection := Disk.DetectCopyProtection();
         if Protection <> '' then
           AddListInfo('Copy protection', Protection);
@@ -583,6 +594,32 @@ begin
 
   // The list container only: the entries themselves belong to FOwnedFiles now
   Files.Free;
+end;
+
+procedure TListViewPresenter.RefreshFilesFAT12(FileSystem: TFAT12FileSystem);
+var
+  Item: TFAT12File;
+begin
+  // The mounted filesystem owns the entries until the next refresh.
+  FileSystem.Refresh;
+  AddColumn('File name', taLeftJustify);
+  AddColumn('Size');
+  AddColumn('First cluster');
+  AddColumn('Attributes', taLeftJustify);
+  if not FileSystem.CanEdit then
+    AddListInfo('Read only', 'Check the FAT copies and cluster chains');
+  for Item in FileSystem.Files do
+    with FListView.Items.Add do
+    begin
+      Data := Item;
+      Caption := Item.FileName;
+      if Item.Size > High(integer) then
+        SubItems.Add(IntToStr(Item.Size))
+      else
+        SubItems.Add(StrFileSize(Item.Size));
+      SubItems.Add(StrInt(Item.FirstCluster));
+      SubItems.Add(Item.Description);
+    end;
 end;
 
 procedure TListViewPresenter.RefreshFilesOpus(FileSystem: TOpusFileSystem);

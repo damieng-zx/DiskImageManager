@@ -15,7 +15,7 @@ interface
 
 uses
   DiskMap, DskImage, DIMUtils, Utils, NavigationHistory, About, Options, SectorProperties,
-  TrackProperties, Settings, FileSystem, MGTFileSystem, OpusFileSystem, ListViewPresenter,
+  TrackProperties, Settings, FileSystem, MGTFileSystem, OpusFileSystem, FAT12FileSystem, ListViewPresenter,
   Comparers, FileViewer, SinclairBasic, ZXScreenViewer, SpectrumScreen,
   CPCScreenViewer, AmstradScreen, ShellDragDrop, DiskArchive, DataViewer, TapeImage,
   Classes, Graphics, SysUtils, Forms, Dialogs, Menus,
@@ -46,6 +46,7 @@ type
     itmSaveSelectedWithoutHeader: TMenuItem;
     itmFileSector: TMenuItem;
     itmRenameFile: TMenuItem;
+    itmDeleteFATFile: TMenuItem;
     itmSaveHeaderlessFile: TMenuItem;
     itmSaveSelectedHeaderlessFiles: TMenuItem;
     itmExportTape: TMenuItem;
@@ -160,6 +161,7 @@ type
     procedure FormCreate(Sender: TObject);
     procedure itmOpenRecentClick(Sender: TObject);
     procedure itmRenameFileClick(Sender: TObject);
+    procedure itmDeleteFATFileClick(Sender: TObject);
     procedure itmSaveAllFilesToClick(Sender: TObject);
     procedure itmSaveAllFilesWithHeadersToClick(Sender: TObject);
     procedure itmSaveAllFilesWithoutHeadersToClick(Sender: TObject);
@@ -424,6 +426,24 @@ begin
   end;
 end;
 
+procedure TfrmMain.itmDeleteFATFileClick(Sender: TObject);
+var
+  Item: TFAT12File;
+begin
+  if (lvwMain.Selected = nil) or (tvwMain.Selected = nil) or
+    not (TObject(lvwMain.Selected.Data) is TFAT12File) or
+    not (TObject(tvwMain.Selected.Data) is TFAT12FileSystem) then exit;
+  Item := TFAT12File(lvwMain.Selected.Data);
+  if MessageDlg('Delete file', Format('Delete %s from the disk image?', [Item.FileName]),
+    mtConfirmation, [mbYes, mbNo], 0) <> mrYes then exit;
+  try
+    TFAT12FileSystem(tvwMain.Selected.Data).DeleteFile(Item);
+    RefreshList;
+  except
+    on E: EConvertError do MessageDlg('Cannot delete file', E.Message, mtWarning, [mbOK], 0);
+  end;
+end;
+
 procedure TfrmMain.itmRenameFileClick(Sender: TObject);
 var
   DiskFile: TDiskFile;
@@ -448,6 +468,11 @@ begin
     SystemName := 'MGT';
     Prompt := 'New filename (up to 10 characters):';
   end
+  else if (DiskFile is TFAT12File) and (FileSystem is TFAT12FileSystem) then
+  begin
+    SystemName := 'FAT12';
+    Prompt := 'New filename (NAME.EXT):';
+  end
   else if (DiskFile.ClassType = TOpusFile) and
     (FileSystem.ClassType = TOpusFileSystem) then
   begin
@@ -457,7 +482,10 @@ begin
   else
     Exit;
 
-  NewFileName := DiskFile.FileName;
+  if DiskFile is TFAT12File then
+    NewFileName := TFAT12File(DiskFile).ShortName
+  else
+    NewFileName := DiskFile.FileName;
   if not InputQuery(SysUtils.Format('Rename %s file', [SystemName]), Prompt,
     NewFileName) then
     Exit;
@@ -465,6 +493,8 @@ begin
   try
     if FileSystem is TCPMFileSystem then
       Renamed := TCPMFileSystem(FileSystem).RenameFile(TCPMFile(DiskFile), NewFileName)
+    else if FileSystem is TFAT12FileSystem then
+      Renamed := TFAT12FileSystem(FileSystem).RenameFile(TFAT12File(DiskFile), NewFileName)
     else if FileSystem is TMGTFileSystem then
       Renamed := TMGTFileSystem(FileSystem).RenameFile(TMGTFile(DiskFile), NewFileName)
     else
@@ -710,6 +740,7 @@ begin
   itmSaveFile.Visible := False;
   itmSaveHeaderlessFile.Visible := False;
   itmRenameFile.Visible := False;
+  itmDeleteFATFile.Visible := False;
   itmViewHex.Visible := False;
 
   if (lvwMain.SelCount = 1) and (lvwMain.Selected.Data <> nil) and
@@ -718,6 +749,7 @@ begin
     DiskFile := TDiskFile((lvwMain.Selected).Data);
     // Every file system can rename
     itmRenameFile.Visible := True;
+    itmDeleteFATFile.Visible := DiskFile is TFAT12File;
     itmViewHex.Visible := True;
     itmSaveFile.Visible := DiskFile.HasHeader;
     itmSaveFile.Caption := Format('Save %s', [DiskFile.FileName]);
@@ -1466,7 +1498,9 @@ begin
           end;
       end;
 
-      if (Image.Disk.DetectFormat().StartsWith('MGT')) then
+      if IsFAT12Disk(Image.Disk) then
+        AddTree(ImageNode, 'Files', Ord(itFiles), TFAT12FileSystem.Create(Image.Disk))
+      else if (Image.Disk.DetectFormat().StartsWith('MGT')) then
         AddTree(ImageNode, 'Files', Ord(itFiles), TMGTFileSystem.Create(Image.Disk))
       // An .opd image is an Opus disk even if its contents do not show it
       else if (Image.FileFormat = diRawOPD) or
@@ -1580,6 +1614,7 @@ begin
     if ObjectData.ClassType = TDSKTrack then
       tvwMain.PopupMenu := popTrack;
     if (ObjectData.ClassType = TCPMFileSystem) or
+      (ObjectData.ClassType = TFAT12FileSystem) or
       (ObjectData.ClassType = TOpusFileSystem) then
       tvwMain.PopupMenu := popFileSystem;
     if ItemType(tvwMain.Selected.ImageIndex) = itAnalyse then
@@ -1679,6 +1714,8 @@ begin
                   end;
                   if TObject(Data).ClassType = TDSKSector then
                     FPresenter.RefreshSectorData(TDSKSector(Data));
+                  if TObject(Data) is TFAT12FileSystem then
+                    FPresenter.RefreshFilesFAT12(TFAT12FileSystem(Data));
                   if (TObject(Data).ClassType = TCPMFileSystem) then
                     FPresenter.RefreshFiles(TCPMFileSystem(Data));
                   if (TObject(Data).ClassType = TMGTFileSystem) then
@@ -1858,6 +1895,7 @@ begin
   begin
     if (Child.Data <> nil) and
       ((TObject(Child.Data).ClassType = TCPMFileSystem) or
+      (TObject(Child.Data).ClassType = TFAT12FileSystem) or
       (TObject(Child.Data).ClassType = TMGTFileSystem) or
       (TObject(Child.Data).ClassType = TOpusFileSystem)) then
     begin
@@ -2045,6 +2083,7 @@ begin
     diRawIMG: dlgSave.FilterIndex := 5;
     diRawSAD: dlgSave.FilterIndex := 6;
     diRawOPD: dlgSave.FilterIndex := 7;
+    diRawLinear: dlgSave.FilterIndex := 8;
     else
       dlgSave.FilterIndex := 2;
   end;
@@ -2070,6 +2109,14 @@ begin
           'Save anyway and lose this information?', mtWarning, [mbYes, mbNo], 0) = mrYes) then
           Result := Image.SaveFile(dlgSave.FileName, diTeleDisk, Copy, False);
       end;
+      8:
+        if not Image.CanSave(diRawLinear) then
+          MessageDlg('Cannot save as a raw image', Image.Messages[Image.Messages.Count - 1],
+            mtWarning, [mbOK], 0)
+        else if (Image.FileFormat = diRawLinear) or not Settings.WarnConversionProblems or
+          (MessageDlg('A raw image keeps sector data only. Discard track layout and controller information?',
+            mtWarning, [mbYes, mbNo], 0) = mrYes) then
+          Result := Image.SaveFile(dlgSave.FileName, diRawLinear, Copy, False);
       3: Result := Image.SaveFile(dlgSave.FileName, diRawMGT, Copy, False);
       5: Result := Image.SaveFile(dlgSave.FileName, diRawIMG, Copy, False);
       6: Result := Image.SaveFile(dlgSave.FileName, diRawSAD, Copy, False);

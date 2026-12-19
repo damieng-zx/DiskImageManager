@@ -31,6 +31,7 @@ uses
   TestMGTFileSystem,
   TestDiskArchive,
   TestOpusFileSystem,
+  TestFAT12FileSystem,
   TestZ80Disasm,
   TestByteViews,
   TestTapeImage;

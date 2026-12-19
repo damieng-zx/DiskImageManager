@@ -150,7 +150,7 @@ type
 
   // Image
   TDSKImageFormat = (diStandardDSK, diExtendedDSK, diRawMGT, diRawIMG, diRawSAD,
-    diRawOPD, diTeleDisk, diNotYetSaved, diInvalid);
+    diRawOPD, diTeleDisk, diRawLinear, diNotYetSaved, diInvalid);
 
   TDSKImage = class(TObject)
   private
@@ -494,6 +494,7 @@ const
     'SAM Coupe SAD image',
     'Opus Discovery image',
     'Teledisk TD0',
+    'Raw sector image',
     'Not yet saved',
     'Invalid'
     );
@@ -595,7 +596,7 @@ function GetTrackFileDataSize(Track: TDSKTrack; SaveFileFormat: TDSKImageFormat)
 
 implementation
 
-uses FormatAnalysis, LZHuf, DiskArchive, OpusFileSystem, Windows;
+uses FormatAnalysis, LZHuf, DiskArchive, OpusFileSystem, RawImage, FAT12FileSystem, Windows;
 
 // The SAD header for the geometry this app reads and writes
 procedure BuildSADHeader(out Header: array of byte);
@@ -817,9 +818,16 @@ begin
   end
   else
   begin
-    // The raw MGT/SAM images carry no signature to speak of, so they are known
-    // by their name and exact size
+    // A BPB can distinguish a linear 800 KiB .img from a side-sequential
+    // DISCiPLE image. Leave the latter's size-based fallback in place.
     Extension := LowerCase(ExtractFileExt(FileName));
+    if LoadLinearImage(Stream, Extension, Disk) then
+    begin
+      FileFormat := diRawLinear;
+      Creator := '';
+      FIsChanged := False;
+      exit;
+    end;
     if (Extension = '.img') and (Stream.Size = MGTRawSize) then
       FileFormat := diRawIMG
     else if (Extension = '.mgt') and (Stream.Size = MGTRawSize) then
@@ -1788,6 +1796,7 @@ begin
         diExtendedDSK: Result := SaveFileDSK(DiskFile, diExtendedDSK, Compress);
         diRawMGT, diRawIMG, diRawSAD: Result := SaveFileRaw(DiskFile, SaveFileFormat);
         diRawOPD: Result := SaveFileOPD(DiskFile);
+        diRawLinear: Result := CanSave(diRawLinear) and WriteLinearImage(Disk, DiskFile);
         diTeleDisk: Result := SaveFileTD0(DiskFile);
         else
           MessageDlg(SysUtils.Format('Unknown file format %i', [SaveFileFormat]), mtError, [mbOK], 0);
@@ -1839,6 +1848,14 @@ begin
   if Disk.Sides = 0 then
   begin
     Messages.Add('Disk has no sides to write.');
+    exit;
+  end;
+
+  if SaveFileFormat = diRawLinear then
+  begin
+    Result := WriteLinearImage(Disk, nil);
+    if not Result then
+      Messages.Add('A raw image needs a recognised geometry and complete sectors numbered from 1.');
     exit;
   end;
 
@@ -2818,8 +2835,8 @@ var
 begin
   Result := '';
   if Sides = 0 then exit;
-  // The checksums below are other machines' and mean nothing on an Opus disk
-  if IsOpusDisk(Self) then exit;
+  // These boot checksums are specific to the Amstrad and Spectrum machines.
+  if IsFAT12Disk(Self) or IsOpusDisk(Self) then exit;
   if (Side[0].Tracks > 0) and (Side[0].Track[0].Sectors > 0) then
   begin
     if Side[0].Track[0].Sector[0].Status = ssFormattedInUse then
@@ -3708,6 +3725,9 @@ var
 begin
   FFormat := dsFormatInvalid;
 
+  // A FAT BPB is not a PCW/CPC disk specification.
+  if IsFAT12Disk(FParentDisk) then exit;
+
   if FParentDisk.DetectFormat = OpusFormatName then
   begin
     Opus := TOpusFileSystem.Create(FParentDisk);
@@ -3745,7 +3765,7 @@ begin
   if FParentDisk.DetectFormat = 'Einstein' then
   begin
     FFormat := dsFormatEinstein;
-    Source := 'Signature 00 E1 00 FB 00 FA on first logical sector';
+    Source := 'Signature 00 E1 00 FB 00 on first logical sector';
     SectorSize := 512;
     SectorsPerTrack := 10;
     TracksPerSide := 40;
@@ -3890,8 +3910,8 @@ end;
 function TDSKSpecification.Write: boolean;
 begin
   Result := False;
-  // An Opus boot sector holds code and a geometry of its own, not this
-  if FFormat = dsFormatOpus then exit;
+  // Never stamp a CP/M specification over an Opus or FAT boot sector.
+  if (FFormat = dsFormatOpus) or IsFAT12Disk(FParentDisk) then exit;
   if FParentDisk.GetFirstSector = nil then exit;
   if FParentDisk.GetFirstSector.DataSize < 16 then exit;
   with FParentDisk.Side[0].Track[0].Sector[0] do

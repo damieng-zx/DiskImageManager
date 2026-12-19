@@ -17,7 +17,7 @@ function DetectInterleave(Track: TDskTrack): string;
 
 implementation
 
-uses DIMUtils, MGTFileSystem, OpusFileSystem;
+uses DIMUtils, MGTFileSystem, OpusFileSystem, FAT12FileSystem;
 
 function AnalyseFormat(Disk: TDSKDisk): string;
 var
@@ -31,7 +31,7 @@ begin
     Result := '';
     Format := '';
     Protection := DetectProtection(Disk.Side[0]);
-    if (Disk.IsUniform(True)) then
+    if Disk.IsUniform(True) or IsFAT12Disk(Disk) then
       Format := DetectUniformFormat(Disk);
     if (Format <> '') then
       Result := Format;
@@ -119,7 +119,10 @@ begin
     exit;
   end;
 
-  // Known by its boot sector and catalogue, so asked first
+  // Check the BPB and FAT before guessing a system from sector counts.
+  if IsFAT12Disk(Disk) then exit(FAT12FormatName);
+
+  // Known by its boot sector and catalogue
   if IsOpusDisk(Disk) then
     exit(OpusFormatName);
 
