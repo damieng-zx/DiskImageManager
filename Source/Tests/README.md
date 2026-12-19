@@ -65,6 +65,15 @@ Or use the helper to build and run the suite. Pass `-Xml` to also write
 .\run-tests.ps1 -Xml
 ```
 
+## Continuous integration
+
+[GitHub Actions](../../.github/workflows/ci.yml) runs `run-tests.ps1` on Windows
+with Lazarus 4.8 for every pull request and merge queue build.
+
+To block merges until the suite passes, select **Lazarus tests** under
+**Require status checks to pass** in the ruleset for `main` after the first
+successful run. Keep the job name in sync with the required check.
+
 ## Adding tests
 
 1. Create `TestXxx.pas` with a `TTestCase` descendant and `published` test

@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  pull_request:
+  merge_group:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Lazarus tests
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Install Lazarus 4.8 with Free Pascal 3.2.2
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'lazarus.exe'
+          $url = 'https://downloads.sourceforge.net/project/lazarus/Lazarus%20Windows%2064%20bits/Lazarus%204.8/lazarus-4.8-fpc-3.2.2-win64.exe'
+          curl.exe --fail --location --silent --show-error --retry 3 --output $installer $url
+          if ($LASTEXITCODE -ne 0) { throw 'Lazarus download failed' }
+
+          # https://www.lazarus-ide.org/index.php?page=checksums
+          $sha256 = 'ED25EE171D55E23CF14E0633159FDD2325EFBA56E186F8AB817AD3BF97D267D7'
+          if ((Get-FileHash $installer -Algorithm SHA256).Hash -ne $sha256) {
+            throw 'Lazarus installer checksum mismatch'
+          }
+
+          $setup = Start-Process -FilePath $installer -Wait -PassThru -ArgumentList @(
+            '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/DIR=C:\lazarus'
+          )
+          if ($setup.ExitCode -ne 0) { throw "Lazarus setup exited with $($setup.ExitCode)" }
+
+      - name: Build and run FPCUnit tests
+        shell: pwsh
+        run: .\Source\Tests\run-tests.ps1
