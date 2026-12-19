@@ -28,11 +28,21 @@ const
 type
   TAmstradMode = (amMode0, amMode1, amMode2);
 
+  TCPCInks = array[0..15] of byte;
+
+const
+  // Firmware ink numbers. Show the first colour of flashing inks.
+  DefaultInk: TCPCInks = (
+    1, 24, 20, 6, 26, 0, 2, 8, 10, 12, 14, 16, 18, 22, 1, 11
+  );
+
+type
   // A decoded Amstrad picture: a full (interleaved) screen, or a linear
   // Advanced OCP Art Studio window clip.
   TAmstradImage = record
     Data: TDiskByteArray;   // raw pixel bytes (MJH already expanded)
-    Mode: TAmstradMode;     // guessed display mode (the user can override it)
+    Mode: TAmstradMode;
+    Inks: TCPCInks;         // firmware colour number for each logical pen
     BytesPerRow: integer;   // bytes of pixel data per row
     Rows: integer;          // number of pixel rows
     Interleaved: boolean;   // True for full screens (CPC scanline interleave)
@@ -41,6 +51,7 @@ type
 
   TAmstradScreen = class
   public
+    class function InkColor(Ink: byte): TColor;
     class function IsValidScreenSize(Size: integer): boolean;
     // True if Data begins with an "MJH" Advanced OCP Art Studio compressed block.
     class function IsMJHCompressed(const Data: array of byte): boolean;
@@ -94,11 +105,12 @@ const
     (R: $FF; G: $FF; B: $FF)   // 26 Bright White
   );
 
-  // Firmware default ink table: pen 0-15 -> hardware colour number.
-  // (Pens 14/15 flash on real hardware; the first colour is shown here.)
-  DefaultInk: array[0..15] of byte = (
-    1, 24, 20, 6, 26, 0, 2, 8, 10, 12, 14, 16, 18, 22, 1, 11
-  );
+class function TAmstradScreen.InkColor(Ink: byte): TColor;
+begin
+  if Ink > High(HardwarePalette) then Exit(clBlack);
+  with HardwarePalette[Ink] do
+    Result := RGBToColor(R, G, B);
+end;
 
 // Pixels across a line and pixels packed per byte for each mode.
 procedure ModeMetrics(Mode: TAmstradMode; out PixelsPerLine, PixelsPerByte: integer);
@@ -396,6 +408,7 @@ var
 begin
   Result := False;
 
+  Image.Inks := DefaultInk;
   if IsMJHCompressed(Raw) then
     Image.Data := DecompressMJH(Raw)
   else
@@ -458,8 +471,7 @@ begin
   PixelWidth := 8 div PixelsPerByte;  // display units per pixel: 4, 2 or 1
 
   for P := 0 to 15 do
-    PenColor[P] := RGBToColor(HardwarePalette[DefaultInk[P]].R,
-      HardwarePalette[DefaultInk[P]].G, HardwarePalette[DefaultInk[P]].B);
+    PenColor[P] := InkColor(Image.Inks[P]);
 
   BlockW := PixelWidth * Zoom;
   BlockH := 2 * Zoom;  // scanlines are doubled to keep a sensible aspect ratio
