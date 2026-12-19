@@ -22,6 +22,7 @@ type
   { TfrmCPCScreenViewer }
 
   TfrmCPCScreenViewer = class(TForm)
+    btnPalette: TButton;
     btnSave: TButton;
     btnZoom: TSpeedButton;
     cmbMode: TComboBox;
@@ -33,12 +34,16 @@ type
     procedure FormClose(Sender: TObject; var CloseAction: TCloseAction);
     procedure FormCreate(Sender: TObject);
     procedure cmbModeChange(Sender: TObject);
+    procedure btnPaletteClick(Sender: TObject);
     procedure btnSaveClick(Sender: TObject);
   private
     FDiskName: string;
     FFileName: string;
     FImage: TAmstradImage;
     FZoom: integer;
+    FOriginalInks: TCPCInks;
+    FPaletteSource: string;
+    procedure PreviewPalette(const Inks: TCPCInks);
     procedure BuildZoomMenu;
     procedure btnZoomClick(Sender: TObject);
     procedure ZoomMenuClick(Sender: TObject);
@@ -53,6 +58,8 @@ type
 procedure ShowCPCScreenViewer(DiskImage: TDSKDisk; DiskFile: TCPMFile; const DiskName: string);
 
 implementation
+
+uses Math, CPCPalette, CPCPaletteEditor;
 
 // Note: editing CPCScreenViewer.lfm alone will not refresh the embedded form
 // resource unless this unit also recompiles, so keep them changing together.
@@ -115,8 +122,7 @@ begin
 
   // A small window can be narrower than the toolbar; keep room for its controls.
   ClientW := imgScreen.Picture.Bitmap.Width;
-  if ClientW < 240 then
-    ClientW := 240;
+  ClientW := Max(ClientW, btnSave.Left + btnSave.Width + Scale96ToForm(8));
   ClientWidth := ClientW;
   ClientHeight := imgScreen.Picture.Bitmap.Height + toolbar.Height;
 
@@ -137,7 +143,10 @@ begin
     Exit;
   end;
 
-  // Reflect the guessed mode; the user can still override via the dropdown.
+  FPaletteSource := FindCPCPalette(DiskImage, DiskFile, FImage);
+  FOriginalInks := FImage.Inks;
+  btnPalette.Hint := 'Original palette: ' + FPaletteSource;
+  // The user can still override the mode via the dropdown.
   // Setting ItemIndex in code does not fire OnChange.
   cmbMode.ItemIndex := Ord(FImage.Mode);
 
@@ -187,6 +196,26 @@ begin
     2: FImage.Mode := amMode2;
   end;
   RenderScreen;
+end;
+
+procedure TfrmCPCScreenViewer.PreviewPalette(const Inks: TCPCInks);
+begin
+  FImage.Inks := Inks;
+  RenderScreen;
+end;
+
+procedure TfrmCPCScreenViewer.btnPaletteClick(Sender: TObject);
+var
+  Editor: TCPCPaletteEditor;
+  Before: TCPCInks;
+begin
+  Before := FImage.Inks;
+  Editor := TCPCPaletteEditor.CreateEditor(Self, FImage, FOriginalInks, FPaletteSource, PreviewPalette);
+  try
+    if Editor.ShowModal <> mrOK then PreviewPalette(Before);
+  finally
+    Editor.Free;
+  end;
 end;
 
 procedure TfrmCPCScreenViewer.btnSaveClick(Sender: TObject);

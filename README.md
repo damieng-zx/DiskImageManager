@@ -44,7 +44,9 @@ These images are traditionally created with CPDRead under DOS but Simon Owen's m
 * Character (string) array viewer listing +3DOS DATA arrays
 * Plain text viewer for +3DOS custom file types
 * Spectrum SCREEN$ viewer with FLASH animation and zoom
-* Amstrad CPC screen viewer for modes 0, 1 and 2 with automatic mode detection and zoom
+* Amstrad CPC screen viewer for modes 0, 1 and 2 with automatic mode detection, zoom and editable inks
+* The CPC viewer checks for a matching Art Studio .PAL file, a recognised embedded palette, then a BASIC loader that names the screen. It uses firmware defaults when none is found and shows the first colour of flashing inks.
+* Choose **Palette** to preview ink changes. **Original** restores the detected colours and **Defaults** selects the firmware colours. Saving a PNG or BMP uses the selected inks and leaves the disk image unchanged.
 * Hex, text and Z80 disassembly viewer for any file, starting at its load address, with a jump to its execute address
 * Advanced OCP Art Studio compressed screens (MJH run-length encoding) and window (.WIN) clips
 * Save displayed Spectrum, CPC and MSX images to PNG or BMP at native resolution

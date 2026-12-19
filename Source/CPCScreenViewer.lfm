@@ -67,13 +67,23 @@ object frmCPCScreenViewer: TfrmCPCScreenViewer
       ImageIndex = 0
       PopupMenu = popZoom
     end
-    object btnSave: TButton
+    object btnPalette: TButton
       Left = 216
       Height = 25
       Top = 4
       Width = 90
-      Caption = 'Save...'
+      Caption = 'Palette...'
+      ShowHint = True
       TabOrder = 1
+      OnClick = btnPaletteClick
+    end
+    object btnSave: TButton
+      Left = 316
+      Height = 25
+      Top = 4
+      Width = 90
+      Caption = 'Save...'
+      TabOrder = 2
       OnClick = btnSaveClick
     end
   end

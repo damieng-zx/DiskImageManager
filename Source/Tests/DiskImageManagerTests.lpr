@@ -21,6 +21,7 @@ uses
   TestComparers,
   TestSinclairBasic,
   TestAmstradBasic,
+  TestCPCPalette,
   TestDskImage,
   TestCPMFileSystem,
   TestFormatAnalysis,
