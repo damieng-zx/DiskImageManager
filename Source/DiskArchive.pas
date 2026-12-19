@@ -62,8 +62,8 @@ type
   end;
 
 const
-  ImageExtensions: array[0..6] of string = ('.dsk', '.mgt', '.img', '.sad', '.opd',
-    '.opu', '.td0');
+  ImageExtensions: array[0..9] of string = ('.dsk', '.mgt', '.img', '.sad', '.opd',
+    '.opu', '.td0', '.ima', '.st', '.raw');
 
 procedure RefuseOversize(Size: int64);
 begin

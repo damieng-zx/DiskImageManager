@@ -18,6 +18,8 @@ configuration helpers. Forms and viewers are out of scope.
 | `TestDskImage.pas` | `DskImage.pas` | format / save / reload round-trips |
 | `TestCPMFileSystem.pas` | `filesystem.pas` | directory parsing, header size clamping |
 | `TestFormatAnalysis.pas` | `FormatAnalysis.pas` | disk format and protection identification |
+| `TestMSX.pas` | `MSXScreen.pas`, `MSXBasic.pas` | BSAVE graphics modes and palettes, tokenised and ASCII listings, malformed files |
+| `TestFAT12FileSystem.pas` | `RawImage.pas`, `fat12filesystem.pas` | raw geometry, FAT12 detection across containers, fragmented files, damage and edits |
 | `TestMGTFileSystem.pas` | `mgtfilesystem.pas`, `DskImage.pas` | MGT/SAM layouts, directories and file contents against sample disks |
 | `TestDiskArchive.pas` | `DiskArchive.pas`, `DskImage.pas` | images read from .gz and .zip files |
 | `TestOpusFileSystem.pas` | `opusfilesystem.pas`, `DskImage.pas` | Opus Discovery images, catalogues, file headers and formatting |

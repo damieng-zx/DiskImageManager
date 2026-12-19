@@ -1,6 +1,8 @@
 # Disk Image Manager
 
-Disk Image Manager is an application for examining and manipulating disk images in the Standard and Extended DSK format used by many Spectrum, Amstrad PCW and CPC emulators, as well as MGT +D, DISCiPLE and SAM Coupe (.mgt, .img, .sad), Opus Discovery (.opd, .opu) and Teledisk (.td0) images.
+Disk Image Manager lets you examine and edit floppy disk images, including raw MSX-DOS disks and the Standard and Extended DSK images used by Spectrum, Amstrad PCW and CPC emulators. It also supports MGT +D, DISCiPLE and SAM Coupe (.mgt, .img, .sad), Opus Discovery (.opd, .opu) and Teledisk (.td0) images.
+
+To explore an MSX disk, open the .dsk file directly and select **Files**. Double-click a recognised BASIC program or screen dump to view it, or right-click and choose **View as Hex** to inspect the original bytes.
 
 Many of this tool's features and functions were driven by the Spectrum Disk Preservation team which used this format and tool to help manage the selection and testing of disk images archived to The World of Spectrum and The TZX Vault.
 
@@ -11,6 +13,8 @@ These images are traditionally created with CPDRead under DOS but Simon Owen's m
 ### Images
 
 * Conversion between standard and extended image formats
+* Open and save raw MSX .dsk images. Disk Image Manager distinguishes these from Standard and Extended DSK images automatically.
+* Read and save other linear raw floppy images (.img, .ima, .st and .raw). Geometry comes from the BIOS parameter block or a conventional floppy size. Raw export writes sectors in ID order and cannot preserve controller metadata.
 * Read and save MGT +D, DISCiPLE and SAM Coupe disk images in .mgt, .img and .sad form
 * Read and save Opus Discovery disk images (.opd, .opu)
 * Read and save Teledisk (.td0) images, including advanced compression
@@ -35,13 +39,15 @@ These images are traditionally created with CPDRead under DOS but Simon Owen's m
 
 * Sinclair BASIC viewer with syntax highlighting
 * Amstrad (Locomotive) BASIC viewer with syntax highlighting
+* MSX BASIC viewer with syntax highlighting for tokenised .bas and .ldr programs, plus support for line-numbered ASCII .bas files
+* MSX BSAVE screen viewer for SCREEN 1–8 and 10–12 (.sc1 to .sc8, .sca, .scb, .scc) with zoom and embedded palette support. The viewer displays the background without sprites or display register effects.
 * Character (string) array viewer listing +3DOS DATA arrays
 * Plain text viewer for +3DOS custom file types
 * Spectrum SCREEN$ viewer with FLASH animation and zoom
 * Amstrad CPC screen viewer for modes 0, 1 and 2 with automatic mode detection and zoom
 * Hex, text and Z80 disassembly viewer for any file, starting at its load address, with a jump to its execute address
 * Advanced OCP Art Studio compressed screens (MJH run-length encoding) and window (.WIN) clips
-* Save any displayed Spectrum or CPC image to PNG or BMP at native resolution
+* Save displayed Spectrum, CPC and MSX images to PNG or BMP at native resolution
 
 ### Disk format identification
 
@@ -61,6 +67,7 @@ Capable of identifying the following original disk formats even when de-skewed b
 * MGT SAM Coupe MasterDOS
 * Opus Discovery
 * Timex TS2068
+* FAT12 floppies, including MSX-DOS disks, in any supported image format
 
 ### Copy protection identification
 
@@ -91,6 +98,9 @@ Identification of copy-protection schemes both signed and somtimes unsigned:
 * Binary export/saving available for individual or all files with & without headers
 * Export Spectrum files to .tap tape images, keeping their type, autorun line, load address and array name
 * Rename files in place (CP/M)
+* Show the likely FAT12 platform (MSX-DOS, MS-DOS or Atari ST) from boot code and system files. Conflicting or inconclusive evidence leaves the platform unknown.
+* Browse and extract MSX-DOS and other unpartitioned FAT12 files from the root directory and subdirectories
+* Rename or delete FAT12 files with 8.3 names. Long filenames appear under their short aliases and are read-only. Damaged chains or mismatched FAT copies disable editing.
 * Can list and extract files from MGT +D, DISCiPLE, SAMDOS, MasterDOS and BDOS disks, recovering what it can from damaged sector chains
 * Can list and extract files from Opus Discovery disks, decoding their headers, and view their BASIC, string array and SCREEN$ files
 
