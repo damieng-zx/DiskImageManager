@@ -402,7 +402,8 @@ begin
   CalcChecksum := 0;
   for Idx := 0 to 66 do
     CalcChecksum := CalcChecksum + Data[Idx];
-  if CalcCheckSum <> ReadWordLE(Data, 67) then exit;
+  // An all-zero prefix satisfies the checksum but carries no header fields.
+  if (CalcCheckSum = 0) or (CalcCheckSum <> ReadWordLE(Data, 67)) then exit;
 
   DiskFile.Checksum := True;
   DiskFile.HeaderType := 'AMSDOS';
