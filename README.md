@@ -140,7 +140,7 @@ To be able to build and visually edit the forms you will need to install the sup
 
 ### Visual track and sector map
 
-![Visual track and sector map — Chase HQ](screenshots/map.png)
+![Chase HQ disk map with a tooltip showing ID and data CRC errors on track 11, sector 6](screenshots/map.png)
 
 ### Track list
 
