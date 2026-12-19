@@ -19,6 +19,7 @@ type
     procedure SetUp; override;
     procedure TearDown; override;
   published
+    procedure PlatformHints;
     procedure MSXRaw;
     procedure StandardDSK;
     procedure ExtendedDSK;
@@ -133,6 +134,43 @@ begin
   AssertEquals('SUB/INNER.TXT', FS.Files[1].FileName);
   AssertEquals($22, FS.Files[1].GetData(True)[0]);
   AssertEquals(0, Length(FS.Files[2].GetData(False)));
+end;
+
+procedure TFAT12Test.PlatformHints;
+var
+  Layout: TFAT12Layout;
+  Boot, Dir: TDSKSector;
+  I, Sum: integer;
+  procedure RootFile(Index: integer; const Name: AnsiString);
+  begin
+    Move(Name[1], Dir.Data[Index * 32], 11);
+  end;
+begin
+  Mount('test.st');
+  AssertTrue(Layout.Identify(Image.Disk));
+  Boot := Image.Disk.Side[0].Track[0].Sector[0];
+  Dir := Image.Disk.Side[0].Track[0].Sector[7];
+  Boot.Data[510] := $55;
+  Boot.Data[511] := $AA;
+  AssertTrue(Layout.Platform(Image.Disk) = fpUnknown);
+  RootFile(1, 'MSXDOS  SYS');
+  AssertTrue(Layout.Platform(Image.Disk) = fpMSXDOS);
+  RootFile(1, 'IO      SYS');
+  RootFile(4, 'MSDOS   SYS');
+  AssertTrue(Layout.Platform(Image.Disk) = fpMSDOS);
+  RootFile(2, 'MSXDOS2 SYS');
+  AssertTrue(Layout.Platform(Image.Disk) = fpUnknown);
+  RootFile(1, 'DESKTOP INF');
+  Dir.Data[64] := $E5;
+  AssertTrue(Layout.Platform(Image.Disk) = fpAtariST);
+  Dir.Data[32] := 0;
+  Boot.Data[0] := $60;
+  Sum := 0;
+  for I := 0 to 254 do Inc(Sum, ReadWordBE(Boot.Data, I * 2));
+  Sum := ($1234 - Sum) and $FFFF;
+  Boot.Data[510] := Sum shr 8;
+  Boot.Data[511] := Sum and $FF;
+  AssertTrue(Layout.Platform(Image.Disk) = fpAtariST);
 end;
 
 procedure TFAT12Test.MSXRaw;

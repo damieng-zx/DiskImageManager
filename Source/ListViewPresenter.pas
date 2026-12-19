@@ -299,6 +299,12 @@ begin
         AddListInfo('Format analysis', Disk.DetectFormat);
         if FAT.Identify(Disk) then
         begin
+          case FAT.Platform(Disk) of
+            fpMSXDOS: AddListInfo('Likely platform', 'MSX-DOS');
+            fpMSDOS: AddListInfo('Likely platform', 'MS-DOS');
+            fpAtariST: AddListInfo('Likely platform', 'Atari ST');
+            else AddListInfo('Likely platform', 'Unknown');
+          end;
           AddListInfo('Bytes per sector', StrInt(FAT.Geometry.SectorSize));
           AddListInfo('Sectors per track', StrInt(FAT.Geometry.PerTrack));
           AddListInfo('FAT copies', StrInt(FAT.FATCount));

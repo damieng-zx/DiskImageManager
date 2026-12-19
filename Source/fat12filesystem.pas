@@ -13,12 +13,15 @@ const
   FAT12FormatName = 'FAT12';
 
 type
+  TFAT12Platform = (fpUnknown, fpMSXDOS, fpMSDOS, fpAtariST);
+
   TFAT12Layout = record
     Geometry: TRawGeometry;
     FirstID, SectorsPerCluster, FATStart, FATCount, FATSize: integer;
     RootStart, RootEntries, DataStart, Clusters: integer;
     function Identify(Disk: TDSKDisk): boolean;
     function ClusterSize: integer;
+    function Platform(Disk: TDSKDisk): TFAT12Platform;
   end;
 
   TFAT12File = class(TDiskFile)
@@ -230,6 +233,49 @@ begin
   Ext := TrimRight(Copy(Result, 9, 3));
   Result := TrimRight(Copy(Result, 1, 8));
   if Ext <> '' then Result := Result + '.' + Ext;
+end;
+
+function TFAT12Layout.Platform(Disk: TDSKDisk): TFAT12Platform;
+var
+  Boot, S: TDSKSector;
+  I, Offset, Sum: integer;
+  Name: string;
+  MSX, PC, Atari, HasIO, HasDOS: boolean;
+  Text: AnsiString;
+begin
+  // Call only after Identify. Geometry and .COM files are shared by several
+  // systems. Look for boot code and root entries specific to a platform.
+  Boot := Geometry.SectorAt(Disk, 0, FirstID);
+  SetString(Text, PAnsiChar(@Boot.Data[0]), 512);
+  MSX := (Copy(Text, $20 + 1, 6) = 'VOL_ID') or
+    (Pos('MSXDOS  SYS', Text) > 0) or (Pos('MSXDOS2 SYS', Text) > 0);
+  PC := (Pos('IO      SYS', Text) > 0) and (Pos('MSDOS   SYS', Text) > 0);
+  Sum := 0;
+  for I := 0 to 255 do
+    Inc(Sum, ReadWordBE(Boot.Data, I * 2));
+  Atari := (Sum and $FFFF = $1234) and (Boot.Data[0] = $60);
+  HasIO := False;
+  HasDOS := False;
+  S := nil;
+  for I := 0 to RootEntries - 1 do
+  begin
+    Offset := I * 32 mod Geometry.SectorSize;
+    if Offset = 0 then
+      S := Geometry.SectorAt(Disk, RootStart + I * 32 div Geometry.SectorSize, FirstID);
+    if S.Data[Offset] = 0 then break;
+    if (S.Data[Offset] = $E5) or ((S.Data[Offset + 11] and $18) <> 0) then continue;
+    Name := UpperCase(ShortFileName(S, Offset));
+    if (Name = 'MSXDOS.SYS') or (Name = 'MSXDOS2.SYS') then MSX := True;
+    if Name = 'IO.SYS' then HasIO := True;
+    if Name = 'MSDOS.SYS' then HasDOS := True;
+    if (Name = 'DESKTOP.INF') or (Name = 'NEWDESK.INF') then Atari := True;
+  end;
+  PC := PC or (HasIO and HasDOS);
+  // A PC-style jump or 55 AA alone is inconclusive, as are mixed system files.
+  if MSX and not (PC or Atari) then exit(fpMSXDOS);
+  if PC and not (MSX or Atari) then exit(fpMSDOS);
+  if Atari and not (MSX or PC) then exit(fpAtariST);
+  Result := fpUnknown;
 end;
 
 procedure TFAT12FileSystem.ReadDirectory(const Path: string;
