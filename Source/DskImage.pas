@@ -1300,6 +1300,11 @@ begin
       'Extended DSK track-size table was missing; recovered %d track(s) by scanning',
       [RecoveredTracks]));
 
+  // The final track can end partway through a 256-byte block. Offset-Info
+  // starts after that block, even when unformatted tracks follow it.
+  if (FileFormat = diExtendedDSK) and (DiskFile.Position < NextTrackPosition) then
+    DiskFile.Position := Min(NextTrackPosition, DiskFile.Size);
+
   if (FileFormat = diExtendedDSK) and (DiskFile.Position < DiskFile.Size) then
   begin
     if DiskFile.Size - DiskFile.Position < SizeOf(OFFInfoBlock) then

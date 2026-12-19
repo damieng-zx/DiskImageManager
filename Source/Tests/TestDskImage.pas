@@ -63,6 +63,7 @@ type
     procedure TestToDataRateRejectsValuesOutsideTheEnum;
     procedure TestToRecordingModeRejectsValuesOutsideTheEnum;
     procedure TestLoadClampsTrackDataRateAndRecordingMode;
+    procedure TestFinalTrackPadding;
     procedure TestRoundTripExtendedOffsetInfo;
     procedure TestLoadWarnsTooManyTrackSizes;
     procedure TestReloadEmptyStandardDSK;
@@ -1686,6 +1687,47 @@ begin
       Img.Free;
     end;
   finally
+    DeleteFile(FileName);
+  end;
+end;
+
+procedure TDskImageTest.TestFinalTrackPadding;
+var
+  Img, Reloaded: TDSKImage;
+  FileName: string;
+  Track: TDSKTrack;
+  WithOffsets: boolean;
+begin
+  FileName := TempName('.dsk');
+  Img := MakeFormatted(0);
+  try
+    Track := Img.Disk.Side[0].Track[39];
+    for WithOffsets := False to True do
+    begin
+      // One padding byte alone looks like a truncated marker. A longer
+      // run of padding hides a real marker if the reader starts too early.
+      if WithOffsets then
+      begin
+        Track.Sector[8].DataSize := 384;
+        Track.BitLength := 48000;
+        Track.Sector[1].IndexPointOffset := 99;
+      end
+      else
+        Track.Sector[8].DataSize := 511;
+      AssertTrue(Img.SaveFile(FileName, diExtendedDSK, True, False));
+      Reloaded := TDSKImage.CreateFromFile(FileName);
+      try
+        AssertFalse(Reloaded.Messages.Text, Reloaded.Corrupt);
+        AssertEquals('offset block', WithOffsets, Reloaded.HasOffsetInfo);
+        AssertEquals('bit length', Track.BitLength, Reloaded.Disk.Side[0].Track[39].BitLength);
+        AssertEquals('sector offset', Track.Sector[1].IndexPointOffset,
+          Reloaded.Disk.Side[0].Track[39].Sector[1].IndexPointOffset);
+      finally
+        Reloaded.Free;
+      end;
+    end;
+  finally
+    Img.Free;
     DeleteFile(FileName);
   end;
 end;
