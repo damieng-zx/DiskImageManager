@@ -231,8 +231,8 @@ end;
 //
 // This is an idiomatic Pascal port of the fingerprinting flow implemented in
 // dskmanager-rust (src/protection.rs), itself a direct implementation of
-// "Disk-Protection-Fingerprinting.md". It walks Track 0, classifies its
-// geometry, and branches out only as far as needed.
+// "Disk-Protection-Fingerprinting.md". Check loader credits and distinctive
+// gap data before using the track layout to infer unsigned protections.
 //
 // Mapping from the Rust model to the Disk Image Manager model:
 //   Rust Disk (one disk side) -> TDSKSide
@@ -449,18 +449,18 @@ begin
     end;
 end;
 
-// 16 sectors with a full CHRN ramp: id == track == side == size == index.
-function IsDiscSysTrack(Track: TDSKTrack): boolean;
+// DiscSYS runs from 0 to 15. The shorter pattern on ffb starts at 1.
+function IsDiscSysTrack(Track: TDSKTrack; First: integer = 0): boolean;
 var
   I: integer;
   S: TDSKSector;
 begin
   Result := False;
-  if (Track = nil) or (Track.Sectors <> 16) then exit;
-  for I := 0 to 15 do
+  if (Track = nil) or (Track.Sectors <> 16 - First) then exit;
+  for I := First to 15 do
   begin
-    S := Track.Sector[I];
-    if not ((S.ID = I) and (S.Track = I) and (S.Side = I) and (S.FDCSize = I)) then exit;
+    S := Track.Sector[I - First];
+    if (S.ID <> I) or (S.Track <> I) or (S.Side <> I) or (S.FDCSize <> I) then exit;
   end;
   Result := True;
 end;
@@ -584,6 +584,56 @@ end;
 
 // --- Step 1a: T0 signature scan (spec 3.1) ---------------------------------
 
+// Use the complete credit, including its year. Shared CPC/+3 releases
+// can have a layout that suggests a different year or even Hexagon.
+function ScanSpeedlockCredit(T0: TDSKTrack): TProtectionResult;
+const
+  Plus3Prefix = 'SPEEDLOCK +3 DISC PROTECTION SYSTEM COPYRIGHT ';
+  Prefixes: array[0..2] of string = (
+    'SPEEDLOCK DISC PROTECTION SYSTEMS (C) ',
+    'SPEEDLOCK DISC PROTECTION SYSTEMS COPYRIGHT ',
+    Plus3Prefix);
+var
+  I, P, Year: integer;
+  S: TDSKSector;
+  Credit, AName: string;
+begin
+  Result := ProtNone;
+  for I := 0 to T0.Sectors - 1 do
+  begin
+    S := T0.Sector[I];
+    if StrBufPos(S.Data, 'SPEEDLOCK ', S.DataSize) < 0 then continue;
+    for P := Low(Prefixes) to High(Prefixes) do
+      for Year := 1987 to 1990 do
+      begin
+        Credit := Prefixes[P] + IntToStr(Year) + ' SPEEDLOCK ASSOCIATES';
+        if StrBufPos(S.Data, Credit, S.DataSize) < 0 then continue;
+        if (Prefixes[P] = Plus3Prefix) or not IsCpcDisk(T0) then
+          AName := 'Speedlock +3 '
+        else
+          AName := 'Speedlock (CPC) ';
+        Result := ProtConfirmed(AName + IntToStr(Year), SysUtils.Format('signed T0/S%d', [I]));
+        exit;
+      end;
+  end;
+end;
+
+// The first seven sectors of the SP5-SP7 boot track are ordinary.
+// The next header has an invalid size code, so use CHRN, not its length.
+function IsKobrahsoft(T0: TDSKTrack): boolean;
+var
+  A, B: TDSKSector;
+begin
+  Result := False;
+  if T0.Sectors <> 9 then exit;
+  A := T0.Sector[7];
+  B := T0.Sector[8];
+  Result := (A.Track = $CB) and (A.Side = $FD) and (A.ID = $BC) and (A.FDCSize = $DD) and
+    (B.Track = 0) and (B.Side = 0) and (B.ID = 9) and (B.FDCSize = 0) and
+    (A.FDCStatus[1] = $20) and (A.FDCStatus[2] = $20) and
+    (B.FDCStatus[1] = $20) and (B.FDCStatus[2] = $20);
+end;
+
 function ScanT0Signatures(T0: TDSKTrack): TProtectionResult;
 var
   S0, S2, S7, Sector: TDSKSector;
@@ -593,6 +643,9 @@ begin
   Result := ProtNone;
   S0 := GetSec(T0, 0);
   if S0 = nil then exit;
+
+  Result := ScanSpeedlockCredit(T0);
+  if Result.Found then exit;
 
   // Alkatraz +3 (note: 1 leading, 3 mid, 2 mid spaces)
   if StrBufPos(S0.Data, ' THE ALKATRAZ PROTECTION SYSTEM   (C) 1987  Appleby Associates', S0.DataSize) > -1 then
@@ -913,29 +966,13 @@ begin
   end;
 end;
 
-// 4.6 - T0 has 19 sectors (KBI-19 / CAAV)
-function Resolve19Sector(T0: TDSKTrack): TProtectionResult;
-var
-  S0, S1: TDSKSector;
+// The credit scan has already excluded signed KBI-19 and CAAV tracks.
+// A count alone also matches ordinary 19 x 256 formats.
+function ResolveUnsigned19Sector(Track: TDSKTrack; T: integer): TProtectionResult;
 begin
-  if T0.Sectors > 1 then
-  begin
-    S1 := GetSec(T0, 1);
-    if (S1 <> nil) and (StrBufPos(S1.Data, '(c) 1986 for KBI ', S1.DataSize) > -1) then
-    begin
-      Result := ProtConfirmed('KBI-19', 'signed T0/S1');
-      exit;
-    end;
-  end;
-
-  S0 := GetSec(T0, 0);
-  if (S0 <> nil) and (StrBufPos(S0.Data, 'ALAIN LAURENT GENERATION 5 1989', S0.DataSize) > -1) then
-  begin
-    Result := ProtConfirmed('CAAV', 'signed T0/S0');
-    exit;
-  end;
-
-  Result := ProtProbable('KBI-19 or CAAV', 'unsigned, 19-sector T0');
+  Result := ProtNone;
+  if UniformAdvSize(Track) = 512 then
+    Result := ProtProbable('KBI-19 or CAAV', SysUtils.Format('unsigned, 19-sector T%d', [T]));
 end;
 
 // 4.7 - T0 has 8 x 512-byte sectors (unsigned Alkatraz +3 or CPC)
@@ -1029,7 +1066,7 @@ var
   T2: TDSKTrack;
   S2, T2S0, Sector: TDSKSector;
   Sig: string;
-  SIdx: integer;
+  SIdx, T: integer;
 begin
   T2 := GetTrk(Side, 2);
   if T2 = nil then
@@ -1080,6 +1117,17 @@ begin
     end;
   end;
 
+  // A complete CHRN ramp anywhere in the sweep outweighs an empty T1.
+  for T := 2 to Side.Tracks - 1 do
+  begin
+    if T > 41 then break;
+    if IsDiscSysTrack(GetTrk(Side, T)) then
+    begin
+      Result := ProtConfirmed('DiscSYS', SysUtils.Format('16-sector CHRN ramp at T%d', [T]));
+      exit;
+    end;
+  end;
+
   Result := ProtMaybe('P.M.S. Loader 1986/1987', 'unsigned (T0 used / T1 empty / T2 used)');
 end;
 
@@ -1110,13 +1158,102 @@ begin
     Result := ProtProbable('Speedlock 1989/1990', '+3, standard T0 + big-sector T1');
 end;
 
-// --- Step 3: high-track probes (spec 6) ------------------------------------
+// Goldmark Disc Manager checks the gap byte by sector ID, independent
+// of physical interleave. An imager may have discarded all gap bytes.
+function IsDiscManager(T1: TDSKTrack): boolean;
+var
+  I: integer;
+  Seen: set of byte;
+  S: TDSKSector;
+begin
+  Result := False;
+  if (T1 = nil) or (T1.Sectors <> 9) then exit;
+  Seen := [];
+  for I := 0 to T1.Sectors - 1 do
+  begin
+    S := T1.Sector[I];
+    if not (S.ID in [$41..$43]) then continue;
+    if (S.ID in Seen) or (S.FDCSize <> 2) or (S.DataSize <= 546) then exit;
+    case S.ID of
+      $41, $43: if S.Data[546] <> $4E then exit;
+      $42: if S.Data[546] = $4E then exit;
+    end;
+    Include(Seen, S.ID);
+  end;
+  Result := Seen = [$41..$43];
+end;
 
-function ScanHighTracks(Side: TDSKSide; T0: TDSKTrack): TProtectionResult;
+// The five F7 bytes follow the 512-byte data field and its two CRC bytes.
+// Captures differ in how much of the remaining gap was preserved.
+function ScanInfogramesGap(Side: TDSKSide): TProtectionResult;
+var
+  T, I: integer;
+  Track: TDSKTrack;
+  S: TDSKSector;
+begin
+  Result := ProtNone;
+  for T := 39 to 41 do
+  begin
+    Track := GetTrk(Side, T);
+    if (Track = nil) or (Track.Sectors <> 9) then continue;
+    for I := 0 to Track.Sectors - 1 do
+    begin
+      S := Track.Sector[I];
+      if (S.FDCSize = 2) and (S.DataSize >= 519) and
+         (S.Data[514] = $F7) and (S.Data[515] = $F7) and (S.Data[516] = $F7) and
+         (S.Data[517] = $F7) and (S.Data[518] = $F7) then
+      begin
+        Result := ProtProbable('Infogrames/Loriciel', SysUtils.Format('gap data sector T%d/S%d', [T, I]));
+        exit;
+      end;
+    end;
+  end;
+end;
+
+// Mach 3 has both a gap marker and a signed 19-sector track. Keep the
+// evidence for each, without adding an ambiguous unsigned guess.
+function ScanGapAnd19SectorSignatures(Side: TDSKSide): TProtectionResult;
+var
+  Track: TDSKTrack;
+  T: integer;
+  S0, S1: TDSKSector;
+  SignedTrack: TProtectionResult;
+begin
+  if IsDiscManager(GetTrk(Side, 1)) then
+    exit(ProtConfirmed('Disc Manager', 'Goldmark Systems gap data on T1'));
+
+  Result := ScanInfogramesGap(Side);
+  for T := 0 to Side.Tracks - 1 do
+  begin
+    if T > 41 then break;
+    Track := GetTrk(Side, T);
+    if (Track = nil) or (Track.Sectors <> 19) then continue;
+    S0 := Track.Sector[0];
+    S1 := Track.Sector[1];
+    if StrBufPos(S1.Data, '(c) 1986 for KBI ', S1.DataSize) > -1 then
+      SignedTrack := ProtConfirmed('KBI-19', SysUtils.Format('signed T%d/S1', [T]))
+    else if StrBufPos(S0.Data, 'ALAIN LAURENT GENERATION 5 1989', S0.DataSize) > -1 then
+      SignedTrack := ProtConfirmed('CAAV', SysUtils.Format('signed T%d/S0', [T]))
+    else
+      continue;
+
+    if Result.Found then
+    begin
+      Result.Name := Result.Name + ' + ' + SignedTrack.Name;
+      Result.Reason := Result.Reason + ', ' + SignedTrack.Reason;
+    end
+    else
+      Result := SignedTrack;
+    exit;
+  end;
+end;
+
+// Loader credits survive on disks with uniform geometry and clean status bytes.
+function ScanLoaderSignatures(Side: TDSKSide): TProtectionResult;
 var
   Tc, Offset, SIdx: integer;
-  T1, T3, T8, T9, T38, T39, T40: TDSKTrack;
-  T3S0, S9, T0S0, Sector, S4: TDSKSector;
+  T1, T3, T8: TDSKTrack;
+  T3S0, S9, Sector, S4: TDSKSector;
   Sig: string;
 begin
   Result := ProtNone;
@@ -1159,21 +1296,6 @@ begin
     end;
   end;
 
-  // Frontier (unsigned) - T9
-  if Tc > 10 then
-  begin
-    T9 := GetTrk(Side, 9);
-    if (T9 <> nil) and (T9.Sectors = 1) then
-    begin
-      T0S0 := GetSec(T0, 0);
-      if (T0S0 <> nil) and (T0S0.DataSize = 4096) and (T0S0.FDCStatus[1] = 0) then
-      begin
-        Result := ProtProbable('Frontier', 'unsigned (T9 single sector, T0/S0 = 4096)');
-        exit;
-      end;
-    end;
-  end;
-
   // Frontier (signed) and Three Inch Loader type 3-1-4 - both on T1
   if Tc > 1 then
   begin
@@ -1205,6 +1327,32 @@ begin
       end;
     end;
   end;
+end;
+
+// --- Step 3: high-track probes (spec 6) ------------------------------------
+function ScanHighTracks(Side: TDSKSide; T0: TDSKTrack): TProtectionResult;
+var
+  Tc, SIdx: integer;
+  T9, T38, T39, T40: TDSKTrack;
+  S9, T0S0, Sector: TDSKSector;
+begin
+  Result := ProtNone;
+  Tc := Side.Tracks;
+
+  // Frontier (unsigned) - T9
+  if Tc > 10 then
+  begin
+    T9 := GetTrk(Side, 9);
+    if (T9 <> nil) and (T9.Sectors = 1) then
+    begin
+      T0S0 := GetSec(T0, 0);
+      if (T0S0 <> nil) and (T0S0.DataSize = 4096) and (T0S0.FDCStatus[1] = 0) then
+      begin
+        Result := ProtProbable('Frontier', 'unsigned (T9 single sector, T0/S0 = 4096)');
+        exit;
+      end;
+    end;
+  end;
 
   // KBI-10 - T38 + T39
   if Tc >= 40 then
@@ -1220,22 +1368,6 @@ begin
         exit;
       end;
     end;
-  end;
-
-  // Infogrames/Logiciel - T39
-  if Tc > 39 then
-  begin
-    T39 := GetTrk(Side, 39);
-    if (T39 <> nil) and (T39.Sectors = 9) then
-      for SIdx := 0 to T39.Sectors - 1 do
-      begin
-        Sector := T39.Sector[SIdx];
-        if (Sector.FDCSize = 2) and (Sector.DataSize = 540) then
-        begin
-          Result := ProtProbable('Infogrames/Logiciel', SysUtils.Format('gap data sector T39/S%d', [SIdx]));
-          exit;
-        end;
-      end;
   end;
 
   // Rainbow Arts - T40
@@ -1262,7 +1394,7 @@ var
   Cpc: boolean;
   Limit, T: integer;
   Ht: TDSKTrack;
-  Hs0, S0, S1: TDSKSector;
+  Hs0: TDSKSector;
   AName: string;
 begin
   Result := ProtNone;
@@ -1301,26 +1433,16 @@ begin
       end;
     end;
 
-    // 19-sector -> KBI-19 / CAAV
+    if (T = 39) and IsDiscSysTrack(Ht, 1) then
+    begin
+      Result := ProtProbable('DiscSYS', '15-sector CHRN ramp at T39 (1 to 15)');
+      exit;
+    end;
+
     if Ht.Sectors = 19 then
     begin
-      if Ht.Sectors > 1 then
-      begin
-        S1 := GetSec(Ht, 1);
-        if (S1 <> nil) and (StrBufPos(S1.Data, '(c) 1986 for KBI ', S1.DataSize) > -1) then
-        begin
-          Result := ProtConfirmed('KBI-19', SysUtils.Format('signed T%d/S1', [T]));
-          exit;
-        end;
-      end;
-      S0 := GetSec(Ht, 0);
-      if (S0 <> nil) and (StrBufPos(S0.Data, 'ALAIN LAURENT GENERATION 5 1989', S0.DataSize) > -1) then
-      begin
-        Result := ProtConfirmed('CAAV', SysUtils.Format('signed T%d/S0', [T]));
-        exit;
-      end;
-      Result := ProtProbable('KBI-19 or CAAV', SysUtils.Format('unsigned, 19-sector T%d', [T]));
-      exit;
+      Result := ResolveUnsigned19Sector(Ht, T);
+      if Result.Found then exit;
     end;
 
     // 5-sector -> unsigned Speedlock data side
@@ -1438,23 +1560,27 @@ begin
   T0S0 := GetSec(T0, 0);
   if (T0S0 = nil) or (T0S0.DataSize < 128) then exit;
 
-  // Pre-screen: a uniform disk with no FDC errors is unprotected, except for
-  // the two uniform shapes that indicate an unsigned data side.
+  // Check credits and stored gap bytes before dismissing a uniform
+  // side. Sector counts and nominal sizes cannot reveal either.
+  Result := ScanT0Signatures(T0);
+  if Result.Found then exit;
+  Result := ScanLoaderSignatures(Side);
+  if Result.Found then exit;
+  if IsKobrahsoft(T0) then
+    exit(ProtConfirmed('Kobrahsoft', 'paired sector headers T0/S7-S8'));
+  Result := ScanGapAnd19SectorSignatures(Side);
+  if Result.Found then exit;
+
+  // Keep the two unsigned data-side shapes and the Hexagon credit scan.
   if SideIsUniform(Side) and (not SideHasFDCErrors(Side)) then
   begin
     T0Sc := T0.Sectors;
     T0Sz := UniformAdvSize(T0);
-    if (T0Sc = 5) and (T0Sz = 1024) then
-      // could be unsigned Speedlock data side - continue
-    else if (T0Sc = 8) and (T0Sz = 512) then
-      // could be unsigned Alkatraz +3 - continue
-    else
-      exit;
+    if (T0Sc = 10) and (ClassifyT0(T0) = t0TenSector) then
+      exit(ResolveHexagon(Side, T0));
+    if not (((T0Sc = 5) and (T0Sz = 1024)) or
+            ((T0Sc = 8) and (T0Sz = 512))) then exit;
   end;
-
-  // Step 1a: T0 signatures
-  Result := ScanT0Signatures(T0);
-  if Result.Found then exit;
 
   // Step 1b: classify T0 geometry -> resolver
   case ClassifyT0(T0) of
@@ -1471,7 +1597,7 @@ begin
     t0SixteenSector:
       begin Result := Resolve16Sector(Side, T0); if Result.Found then exit; end;
     t0NineteenSector:
-      begin Result := Resolve19Sector(T0); exit; end;
+      begin Result := ResolveUnsigned19Sector(T0, 0); if Result.Found then exit; end;
     t0EightSector:
       begin Result := Resolve8Sector(Side, T0); if Result.Found then exit; end;
     t0FiveSector:
