@@ -15,7 +15,7 @@ These images are traditionally created with CPDRead under DOS but Simon Owen's m
 * Conversion between standard and extended image formats
 * Open and save raw MSX .dsk images. Disk Image Manager distinguishes these from Standard and Extended DSK images automatically.
 * Read and save other linear raw floppy images (.img, .ima, .st and .raw). Geometry comes from the BIOS parameter block or a conventional floppy size. Raw export writes sectors in ID order and cannot preserve controller metadata.
-* Read and save MGT +D, DISCiPLE and SAM Coupe disk images in .mgt, .img and .sad form
+* Read and save MGT +D, DISCiPLE and SAM Coupe disk images in .mgt, .img and .sad form. Raw 800 KiB disks named .dsk also open when a file's directory entry and sector chain confirm the layout.
 * Read and save Opus Discovery disk images (.opd, .opu)
 * Read and save Teledisk (.td0) images, including advanced compression
 * Open images packed in .gz files, and every image held in a .zip

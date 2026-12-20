@@ -2,6 +2,7 @@
 
 ## Unreleased
 ### Fixes
+- Open raw MGT and DISCiPLE disks named .dsk when a file's sector chain and directory entry confirm the layout
 - Lay out the tracks of .opd and .opu images, and of newly formatted Opus disks, with the Opus Discovery's interleave of 13 and a track skew of 13, instead of in sector ID order, so that saving one as DSK or Teledisk keeps that layout. The .opd and .opu files themselves are unchanged
 
 ## 2.13.0 (28 November 2026)

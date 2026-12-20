@@ -599,7 +599,7 @@ function GetTrackFileDataSize(Track: TDSKTrack; SaveFileFormat: TDSKImageFormat)
 
 implementation
 
-uses FormatAnalysis, LZHuf, DiskArchive, OpusFileSystem, RawImage, FAT12FileSystem, Windows;
+uses FormatAnalysis, LZHuf, DiskArchive, MGTFileSystem, OpusFileSystem, RawImage, FAT12FileSystem, Windows;
 
 // The SAD header for the geometry this app reads and writes
 procedure BuildSADHeader(out Header: array of byte);
@@ -634,12 +634,8 @@ end;
 function IsSideSequentialDump(Stream: TStream): boolean;
 const
   FirstDataOffset = 4 * MGTSectorsPerTrack * MGTSectorSize;
-  FileHeaderInEntry = $D3;  // the entry's copy of the file's 9-byte header
-  FileHeaderSize = 9;
 var
   Entry, Data: array[0..MGTSectorSize - 1] of byte;
-  Idx: integer;
-  Uniform: boolean;
 begin
   Result := False;
   if Stream.Size <> MGTRawSize then exit;
@@ -654,13 +650,7 @@ begin
   // The first sector of data links on to the second
   if (Data[510] = 4) and (Data[511] = 2) then exit(True);
 
-  // The first sector of data starts with the header the first entry repeats.
-  // One byte repeated is not a header: a disk of nothing but filler would match.
-  Uniform := True;
-  for Idx := 1 to FileHeaderSize - 1 do
-    if Entry[FileHeaderInEntry + Idx] <> Entry[FileHeaderInEntry] then Uniform := False;
-  Result := not Uniform and
-    CompareMem(@Entry[FileHeaderInEntry], @Data[0], FileHeaderSize);
+  Result := MGTHeaderMatches(Entry, Data);
 end;
 
 // Where the Index'th track of a raw image belongs. An .mgt file takes the two
@@ -836,6 +826,8 @@ begin
     end;
     if (Extension = '.img') and (Stream.Size = MGTRawSize) then
       FileFormat := diRawIMG
+    else if (Extension = '.dsk') and (Stream.Size = MGTRawSize) then
+      FileFormat := DetectRawMGT(Stream)
     else if (Extension = '.mgt') and (Stream.Size = MGTRawSize) then
     begin
       // Plenty of .mgt files are really laid out as .img, including those saved
