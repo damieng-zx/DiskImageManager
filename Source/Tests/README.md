@@ -40,6 +40,11 @@ looks for them next to its own executable.
 
 ## Running
 
+The test project and both application build modes enable range and overflow
+checks. The projects have separate compiler settings. When a disk format
+requires arithmetic to wrap, calculate in a wider type and keep the bits
+the format stores.
+
 From this directory:
 
 ```powershell

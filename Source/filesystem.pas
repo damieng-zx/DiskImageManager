@@ -452,7 +452,7 @@ end;
 procedure TCPMFileSystem.TryPlus3DOSHeader(Data: array of byte; DiskFile: TCPMFile);
 var
   Sig: string;
-  CalcChecksum: byte;
+  CalcChecksum: word;
   Idx: integer;
   Param1: word;
   RawSize: longword;
@@ -464,7 +464,8 @@ begin
   for Idx := 0 to 126 do
     CalcChecksum := CalcChecksum + Data[Idx];
 
-  DiskFile.Checksum := CalcChecksum = Data[127];
+  // +3DOS stores only the low byte of the sum of the first 127 bytes.
+  DiskFile.Checksum := (CalcChecksum and $FF) = Data[127];
   if not DiskFile.Checksum then exit;
   DiskFile.HeaderType := Sig;
   // A header's length is a promise, and a corrupt or hostile image promises

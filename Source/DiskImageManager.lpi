@@ -55,6 +55,7 @@
           <CodeGeneration>
             <Checks>
               <IOChecks Value="True"/>
+              <RangeChecks Value="True"/>
               <OverflowChecks Value="True"/>
             </Checks>
             <TargetCPU Value="i386"/>
@@ -315,6 +316,7 @@
     <CodeGeneration>
       <Checks>
         <IOChecks Value="True"/>
+        <RangeChecks Value="True"/>
         <OverflowChecks Value="True"/>
       </Checks>
       <Optimizations>

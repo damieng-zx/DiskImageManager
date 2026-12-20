@@ -148,7 +148,8 @@ begin
   Seed := 12345;
   for Idx := 0 to High(Input) do
   begin
-    Seed := Seed * 1103515245 + 12345;
+    // The fixture generator advances modulo 2^32.
+    Seed := (QWord(Seed) * 1103515245 + 12345) and High(LongWord);
     Input[Idx] := (Seed shr 16) and $FF;
   end;
   AssertSameBytes('noise', Input, RoundTrip(Input));
@@ -167,7 +168,7 @@ begin
   Seed := $13579BDF;
   for Idx := 0 to High(Input) do
   begin
-    Seed := Seed * 1664525 + 1013904223;
+    Seed := (QWord(Seed) * 1664525 + 1013904223) and High(LongWord);
     Input[Idx] := (Seed shr 24) and $FF;
   end;
   Packed_ := Compress(Input);
@@ -216,7 +217,7 @@ begin
   Seed := $2468ACE1;
   for Idx := 0 to High(Input) do
   begin
-    Seed := Seed * 1664525 + 1013904223;
+    Seed := (QWord(Seed) * 1664525 + 1013904223) and High(LongWord);
     Input[Idx] := (Seed shr 24) and $FF;
   end;
 

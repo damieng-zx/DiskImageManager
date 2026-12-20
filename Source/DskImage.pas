@@ -4148,8 +4148,7 @@ end;
 // is taken is now tracked separately from what is stored.
 procedure TDSKFormatSpecification.BuildSectorIDs;
 var
-  EIdx, LastSectorID: byte;
-  SIdx: integer;
+  EIdx, SIdx: integer;
   Taken: array of boolean;
 begin
   if SectorsPerTrack = 0 then
@@ -4159,7 +4158,6 @@ begin
   end;
 
   SIdx := 0;
-  LastSectorID := FirstSector;
 
   SetLength(FSectorIDs, SectorsPerTrack);
   Taken := nil;
@@ -4182,9 +4180,8 @@ begin
           SIdx := SectorsPerTrack + SIdx;
       end;
 
-    FSectorIDs[SIdx mod SectorsPerTrack] := LastSectorID;
+    FSectorIDs[SIdx mod SectorsPerTrack] := (FirstSector + EIdx) and $FF;
     Taken[SIdx mod SectorsPerTrack] := True;
-    Inc(LastSectorID);
     SIdx := SIdx + Interleave;
     // An interleave the track cannot space out - as wide as the track or wider
     // - leaves SIdx more than one whole track outside the table, and Pascal's

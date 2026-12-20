@@ -34,6 +34,7 @@ type
     procedure TestTruncatedBasicTapeLength;
     procedure TestPlus3DOSHeaderSizeClampedToCapacity;
     procedure TestZeroPrefixIsNotAnAMSDOSHeader;
+    procedure TestPlus3DOSZeroChecksumIsValid;
     procedure TestPlus3DOSBadChecksumDoesNotClaimHeader;
     procedure TestPlus3DOSGetDataClampedToBlocks;
     procedure TestPlus3DOSExactSizeKept;
@@ -109,13 +110,20 @@ begin
   Sec.Data[16] := FirstBlock;
 end;
 
+procedure SetPlus3DOSChecksum(Sec: TDSKSector);
+var
+  Idx, Sum: integer;
+begin
+  Sum := 0;
+  for Idx := 0 to 126 do
+    Inc(Sum, Sec.Data[Idx]);
+  Sec.Data[127] := Sum mod 256;
+end;
+
 // A PLUS3DOS header whose length field claims FileSize, checksum correct so
 // only the size itself is under test
 procedure TCPMFileSystemTest.PlantPlus3DOSHeader(Sec: TDSKSector;
   FileSize: longword);
-var
-  Idx: integer;
-  Checksum: byte;
 begin
   FillChar(Sec.Data[0], 128, 0);
   WriteAscii(Sec, 0, 'PLUS3DOS');
@@ -126,10 +134,7 @@ begin
   Sec.Data[14] := byte((FileSize shr 24) and $FF);
   Sec.Data[15] := 3; // CODE
 
-  Checksum := 0;
-  for Idx := 0 to 126 do
-    Checksum := Checksum + Sec.Data[Idx];
-  Sec.Data[127] := Checksum;
+  SetPlus3DOSChecksum(Sec);
 end;
 
 // An AMSDOS header whose payload length claims PayloadSize, checksum correct
@@ -171,7 +176,6 @@ var
   Tape: TTapeFile;
   Name: string;
   Idx: integer;
-  Checksum: byte;
 
   function TapeName: string;
   begin
@@ -188,10 +192,7 @@ begin
     Sec.Data[16] := 10;  // length
     Sec.Data[18] := 20;  // autorun line
     Sec.Data[20] := 8;   // where the variables start
-    Checksum := 0;
-    for Idx := 0 to 126 do
-      Checksum := Checksum + Sec.Data[Idx];
-    Sec.Data[127] := Checksum;
+    SetPlus3DOSChecksum(Sec);
     for Idx := 0 to 9 do
       Sec.Data[128 + Idx] := 100 + Idx;
 
@@ -248,8 +249,6 @@ var
   FSys: TCPMFileSystem;
   Files: TDirectory;
   Tape: TTapeFile;
-  Idx: integer;
-  Checksum: byte;
 begin
   Img := MakePCWDisk;
   FSys := TCPMFileSystem.Create(Img.Disk);
@@ -263,10 +262,7 @@ begin
     Sec.Data[17] := $07; // 1920 bytes including variables
     Sec.Data[18] := 20;
     Sec.Data[21] := $07; // 1792 bytes of program
-    Checksum := 0;
-    for Idx := 0 to 126 do
-      Checksum := Checksum + Sec.Data[Idx];
-    Sec.Data[127] := Checksum;
+    SetPlus3DOSChecksum(Sec);
 
     Files := FSys.Directory;
     try
@@ -338,6 +334,33 @@ begin
       Data := Files[0].GetData(False);
       AssertEquals('both records kept', 256, Length(Data));
       AssertTrue('contents unchanged', CompareMem(@Data[0], @DataSector(Img).Data[0], 256));
+    finally
+      FreeDirectory(Files);
+    end;
+  finally
+    FSys.Free;
+    Img.Free;
+  end;
+end;
+
+procedure TCPMFileSystemTest.TestPlus3DOSZeroChecksumIsValid;
+var
+  Img: TDSKImage;
+  FSys: TCPMFileSystem;
+  Files: TDirectory;
+begin
+  Img := MakePCWDisk;
+  FSys := TCPMFileSystem.Create(Img.Disk);
+  try
+    PlantDirEntry(Img, 2, 0, 2);
+    // The signature, $1A marker, length 134 and CODE type sum to $0300.
+    PlantPlus3DOSHeader(DataSector(Img), 134);
+    AssertEquals('only the low byte is stored', 0, DataSector(Img).Data[127]);
+    Files := FSys.Directory;
+    try
+      AssertEquals(1, Files.Count);
+      AssertEquals('valid header', 'PLUS3DOS', Files[0].HeaderType);
+      AssertEquals('exact size', 134, Files[0].Size);
     finally
       FreeDirectory(Files);
     end;
@@ -541,10 +564,7 @@ procedure TCPMFileSystemTest.TestHeadersGiveAddresses;
         // Load address &8000
         Sec.Data[18] := $00;
         Sec.Data[19] := $80;
-        Sum := 0;
-        for Idx := 0 to 126 do
-          Inc(Sum, Sec.Data[Idx]);
-        Sec.Data[127] := Sum and $FF;
+        SetPlus3DOSChecksum(Sec);
       end
       else
       begin
