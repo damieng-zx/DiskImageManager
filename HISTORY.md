@@ -1,10 +1,26 @@
 # Disk Image Manager
 
-## Unreleased
+## 2.14.0 (20 December 2026)
+### New
+- Open and save raw MSX-DOS .dsk images and other linear floppy images (.img, .ima, .st and .raw). Disk Image Manager reads the geometry from the boot sector or recognises common floppy sizes
+- Browse directories and extract files from unpartitioned FAT12 disks in any supported image format. Rename or delete files with 8.3 names. Files with long names appear under their short aliases and are read-only
+- Identify the likely platform of a FAT12 disk from its boot code and system files, distinguishing MSX-DOS, MS-DOS and Atari ST
+- View tokenised MSX BASIC programs (.bas and .ldr) and line-numbered ASCII .bas files with syntax highlighting
+- View MSX BSAVE screens in modes 1 to 8 and 10 to 12 with zoom and embedded palettes, and save them as PNG or BMP
+- Detect Amstrad CPC screen colours from a matching Art Studio .PAL file, an embedded palette or a BASIC loader. Edit the inks in the viewer and export the result without changing the disk
+### Changes
+- Recognise more Amstrad CPC and Spectrum +3 copy protections, including Kobrahsoft and Disc Manager. Report the year from Speedlock credits and show overlapping protections. The new [illustrated guide](COPY_PROTECTIONS.md) explains how to identify each protection
 ### Fixes
-- Hide the Creator row when an image has no creator information. Raw MGT and Opus disks previously showed SPIN Disk Man.
 - Open raw MGT and DISCiPLE disks named .dsk when a file's sector chain and directory entry confirm the layout
-- Lay out the tracks of .opd and .opu images, and of newly formatted Opus disks, with the Opus Discovery's interleave of 13 and a track skew of 13, instead of in sector ID order, so that saving one as DSK or Teledisk keeps that layout. The .opd and .opu files themselves are unchanged
+- Hide the Creator row when an image has no creator information. Raw MGT and Opus disks previously showed SPIN Disk Man
+- Preserve the Opus Discovery's interleave and track skew of 13 when converting .opd, .opu and newly formatted Opus disks to DSK or Teledisk. The .opd and .opu files themselves are unchanged
+- Refuse to save layouts that raw MGT images cannot represent and tracks too large for Standard DSK
+- Skip padding after the last formatted track in an Extended DSK image before reading the offset table
+- Fill newly formatted sectors with the selected byte
+- Start searches on skewed tracks at the lowest sector ID so they include every sector
+- Match the side number in disk map tooltips to the workspace tree
+- Keep the start of headerless CP/M files when a run of zeroes looks like an AMSDOS header
+- Limit the BASIC program length in a TAP header to the data actually exported
 
 ## 2.13.0 (28 November 2026)
 ### Changes
