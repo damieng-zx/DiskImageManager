@@ -1124,6 +1124,8 @@ begin
     try
       AssertFalse(Samples[Idx] + ' loads cleanly', Image.Corrupt);
       AssertEquals(Samples[Idx] + ' format', Ord(Formats[Idx]), Ord(Image.FileFormat));
+      if Formats[Idx] in [diRawMGT, diRawIMG, diRawSAD] then
+        AssertEquals(Samples[Idx] + ' has no creator', '', Image.Creator);
       AssertEquals(Samples[Idx] + ' sides', 2, Image.Disk.Sides);
       AssertEquals(Samples[Idx] + ' tracks', 80, Image.Disk.Side[0].Tracks);
       AssertEquals(Samples[Idx] + ' sectors', 10, Image.Disk.Side[1].Track[79].Sectors);
@@ -1286,6 +1288,7 @@ var
     Image := LoadAsDSK(Raw);
     try
       AssertEquals('raw layout', Ord(Expected), Ord(Image.FileFormat));
+      AssertEquals('raw .dsk has no creator', '', Image.Creator);
       AssertEquals('SAM disk', 'MGT SAM Coupe SAMDOS', Image.Disk.DetectFormat);
       AssertBytes('saved in the original order', Raw, SavedBytes(Image, Image.FileFormat, '.dsk'));
     finally

@@ -244,7 +244,8 @@ begin
   if Image <> nil then
     with Image do
     begin
-      AddListInfo('Creator', Creator);
+      if Creator.Trim <> '' then
+        AddListInfo('Creator', Creator);
       if Comment <> '' then
         AddListInfo('Comment', StringReplace(Comment, LineEnding, ' / ', [rfReplaceAll]));
 

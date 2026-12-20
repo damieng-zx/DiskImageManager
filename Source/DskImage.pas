@@ -776,6 +776,9 @@ var
   Extension: string;
 begin
   FileFormat := diInvalid;
+  // Only a new image starts with our signature. A loader supplies the
+  // creator if the image format records one.
+  Creator := '';
   // Read as much of a DSK header as there is. A Teledisk image can be shorter
   // than one, and demanding the whole block failed it before it was looked at.
   FillChar(DSKInfoBlock, SizeOf(DSKInfoBlock), 0);
@@ -820,7 +823,6 @@ begin
     if LoadLinearImage(Stream, Extension, Disk) then
     begin
       FileFormat := diRawLinear;
-      Creator := '';
       FIsChanged := False;
       exit;
     end;
@@ -1490,6 +1492,11 @@ begin
   Result := True;
 end;
 
+function TelediskCreator(Version: byte): string;
+begin
+  Result := SysUtils.Format('Teledisk %d.%d', [Version div 10, Version mod 10]);
+end;
+
 // Load a Teledisk image. The header is always plain, and everything after it
 // is LZHUF-compressed when the signature is 'td'. Tracks come as records in
 // whatever order they were read, so the disk grows to take each one and the
@@ -1530,7 +1537,7 @@ var
 begin
   Result := False;
   DiskFile.ReadBuffer(Header, SizeOf(Header));
-  Creator := SysUtils.Format('Teledisk %d.%d', [Header.Version div 10, Header.Version mod 10]);
+  Creator := TelediskCreator(Header.Version);
 
   // One file of a multi-volume set is only part of a disk
   if Header.Sequence <> 0 then
@@ -1861,6 +1868,11 @@ begin
     FArchiveName := '';
     Self.FileFormat := SaveFileFormat;
     Self.FileSize := FileSize;
+    case SaveFileFormat of
+      diStandardDSK, diExtendedDSK: Creator := CreatorSig;
+      diTeleDisk: Creator := TelediskCreator(TD0VersionWritten);
+      else Creator := '';
+    end;
   end;
 end;
 
