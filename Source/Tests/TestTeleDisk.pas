@@ -344,6 +344,7 @@ begin
     Reloaded := TDSKImage.CreateFromFile(FileName);
     try
       AssertEquals('format', Ord(diTeleDisk), Ord(Reloaded.FileFormat));
+      AssertEquals('creator after save', Reloaded.Creator, Img.Creator);
       AssertFalse('not corrupt: ' + Reloaded.Messages.Text, Reloaded.Corrupt);
       AssertEquals('no messages: ' + Reloaded.Messages.Text, 0, Reloaded.Messages.Count);
       AssertEquals('sides', 2, Reloaded.Disk.Sides);

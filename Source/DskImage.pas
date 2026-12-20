@@ -599,7 +599,7 @@ function GetTrackFileDataSize(Track: TDSKTrack; SaveFileFormat: TDSKImageFormat)
 
 implementation
 
-uses FormatAnalysis, LZHuf, DiskArchive, OpusFileSystem, RawImage, FAT12FileSystem, Windows;
+uses FormatAnalysis, LZHuf, DiskArchive, MGTFileSystem, OpusFileSystem, RawImage, FAT12FileSystem, Windows;
 
 // The SAD header for the geometry this app reads and writes
 procedure BuildSADHeader(out Header: array of byte);
@@ -634,12 +634,8 @@ end;
 function IsSideSequentialDump(Stream: TStream): boolean;
 const
   FirstDataOffset = 4 * MGTSectorsPerTrack * MGTSectorSize;
-  FileHeaderInEntry = $D3;  // the entry's copy of the file's 9-byte header
-  FileHeaderSize = 9;
 var
   Entry, Data: array[0..MGTSectorSize - 1] of byte;
-  Idx: integer;
-  Uniform: boolean;
 begin
   Result := False;
   if Stream.Size <> MGTRawSize then exit;
@@ -654,13 +650,7 @@ begin
   // The first sector of data links on to the second
   if (Data[510] = 4) and (Data[511] = 2) then exit(True);
 
-  // The first sector of data starts with the header the first entry repeats.
-  // One byte repeated is not a header: a disk of nothing but filler would match.
-  Uniform := True;
-  for Idx := 1 to FileHeaderSize - 1 do
-    if Entry[FileHeaderInEntry + Idx] <> Entry[FileHeaderInEntry] then Uniform := False;
-  Result := not Uniform and
-    CompareMem(@Entry[FileHeaderInEntry], @Data[0], FileHeaderSize);
+  Result := MGTHeaderMatches(Entry, Data);
 end;
 
 // Where the Index'th track of a raw image belongs. An .mgt file takes the two
@@ -786,6 +776,9 @@ var
   Extension: string;
 begin
   FileFormat := diInvalid;
+  // Only a new image starts with our signature. A loader supplies the
+  // creator if the image format records one.
+  Creator := '';
   // Read as much of a DSK header as there is. A Teledisk image can be shorter
   // than one, and demanding the whole block failed it before it was looked at.
   FillChar(DSKInfoBlock, SizeOf(DSKInfoBlock), 0);
@@ -830,12 +823,13 @@ begin
     if LoadLinearImage(Stream, Extension, Disk) then
     begin
       FileFormat := diRawLinear;
-      Creator := '';
       FIsChanged := False;
       exit;
     end;
     if (Extension = '.img') and (Stream.Size = MGTRawSize) then
       FileFormat := diRawIMG
+    else if (Extension = '.dsk') and (Stream.Size = MGTRawSize) then
+      FileFormat := DetectRawMGT(Stream)
     else if (Extension = '.mgt') and (Stream.Size = MGTRawSize) then
     begin
       // Plenty of .mgt files are really laid out as .img, including those saved
@@ -1498,6 +1492,11 @@ begin
   Result := True;
 end;
 
+function TelediskCreator(Version: byte): string;
+begin
+  Result := SysUtils.Format('Teledisk %d.%d', [Version div 10, Version mod 10]);
+end;
+
 // Load a Teledisk image. The header is always plain, and everything after it
 // is LZHUF-compressed when the signature is 'td'. Tracks come as records in
 // whatever order they were read, so the disk grows to take each one and the
@@ -1538,7 +1537,7 @@ var
 begin
   Result := False;
   DiskFile.ReadBuffer(Header, SizeOf(Header));
-  Creator := SysUtils.Format('Teledisk %d.%d', [Header.Version div 10, Header.Version mod 10]);
+  Creator := TelediskCreator(Header.Version);
 
   // One file of a multi-volume set is only part of a disk
   if Header.Sequence <> 0 then
@@ -1869,6 +1868,11 @@ begin
     FArchiveName := '';
     Self.FileFormat := SaveFileFormat;
     Self.FileSize := FileSize;
+    case SaveFileFormat of
+      diStandardDSK, diExtendedDSK: Creator := CreatorSig;
+      diTeleDisk: Creator := TelediskCreator(TD0VersionWritten);
+      else Creator := '';
+    end;
   end;
 end;
 

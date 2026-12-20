@@ -125,6 +125,12 @@ procedure MGTMapLocation(Index: integer; out TrackByte, SectorID: byte);
 // The sector map bit for a disk address, or -1 for one outside the data area
 function MGTMapIndex(TrackByte, SectorID: byte): integer;
 
+// A file's first sector can repeat the header in its directory entry.
+function MGTHeaderMatches(const Entry, Data: array of byte): boolean;
+
+// Identify a raw disk without an MGT-specific extension, or return diInvalid.
+function DetectRawMGT(Stream: TStream): TDSKImageFormat;
+
 implementation
 
 uses
@@ -168,6 +174,7 @@ const
   deSectorMap = 15;
   deLabel = 210;         // first entry only
   deLengthHigh = 210;    // +D: bits 16-23 of the length
+  deFileHeader = 211;
   deLength = 212;
   deStart = 214;
   deZXVariable = 216;
@@ -291,6 +298,86 @@ begin
   Result := ((Data[Offset] and FileTypeMask) <> ftErased) and
     ((Data[Offset + deFirstTrack] and $7F) < MGTTracks) and
     (StrBlockClean(Data, Offset + deName, deNameLength).TrimRight <> '');
+end;
+
+function MGTHeaderMatches(const Entry, Data: array of byte): boolean;
+var
+  Idx: integer;
+begin
+  Result := False;
+  if (Length(Entry) < deFileHeader + MGTFileHeaderSize) or
+    (Length(Data) < MGTFileHeaderSize) then exit;
+  // One byte repeated is not evidence of a header on a disk full of filler.
+  for Idx := 1 to MGTFileHeaderSize - 1 do
+    if Entry[deFileHeader + Idx] <> Entry[deFileHeader] then
+      exit(CompareMem(@Entry[deFileHeader], @Data[0], MGTFileHeaderSize));
+end;
+
+function DetectRawMGT(Stream: TStream): TDSKImageFormat;
+
+  function SectorOffset(Layout: TDSKImageFormat; TrackByte, SectorID: byte): integer;
+  var
+    Track: integer;
+  begin
+    if Layout = diRawMGT then
+      Track := (TrackByte and $7F) * MGTSides + (TrackByte shr 7)
+    else
+      Track := (TrackByte shr 7) * MGTTracks + (TrackByte and $7F);
+    Result := (Track * MGTSectorsPerTrack + SectorID - 1) * MGTSectorSize;
+  end;
+
+  function HasFile(Layout: TDSKImageFormat): boolean;
+  var
+    Entry: array[0..MGTDirEntrySize - 1] of byte;
+    Data: array[0..MGTSectorSize - 1] of byte;
+    EmptyMap: array[0..MGTMapSectors div 8 - 1] of byte;
+    Slot, Count, Index, MapByte, Idx: integer;
+    TrackByte, SectorID, Mask: byte;
+  begin
+    Result := False;
+    FillChar(EmptyMap, SizeOf(EmptyMap), 0);
+    for Slot := 0 to StandardSlots - 1 do
+    begin
+      Stream.Position := SectorOffset(Layout, Slot div EntriesPerTrack, 1) +
+        (Slot mod EntriesPerTrack) * MGTDirEntrySize;
+      Stream.ReadBuffer(Entry, SizeOf(Entry));
+      if not IsFileEntry(Entry, 0) or
+        ((Entry[0] and FileTypeMask) in [ftSpecial, ftUniDOSDir, ftMasterDOSDir]) then continue;
+      Count := ReadWordBE(Entry, deSectors);
+      if (Count < 1) or (Count > MGTMapSectors) then continue;
+      TrackByte := Entry[deFirstTrack];
+      SectorID := Entry[deFirstSector];
+
+      // Clear each visited bit in our copy. A loop, a link off the disk or
+      // a sector outside this file's map cannot complete the chain.
+      for Idx := 1 to Count do
+      begin
+        Index := MGTMapIndex(TrackByte, SectorID);
+        if Index < 0 then break;
+        MapByte := deSectorMap + Index div 8;
+        Mask := 1 shl (Index mod 8);
+        if Entry[MapByte] and Mask = 0 then break;
+        Entry[MapByte] := Entry[MapByte] xor Mask;
+        Stream.Position := SectorOffset(Layout, TrackByte, SectorID);
+        Stream.ReadBuffer(Data, SizeOf(Data));
+        // A single sector has no onward link to distinguish it from blank space.
+        if (Count = 1) and not MGTHeaderMatches(Entry, Data) then break;
+        TrackByte := Data[MGTChainPayload];
+        SectorID := Data[MGTChainPayload + 1];
+        if (Idx = Count) and (TrackByte = 0) and (SectorID = 0) and
+          CompareMem(@Entry[deSectorMap], @EmptyMap, SizeOf(EmptyMap)) then exit(True);
+      end;
+    end;
+  end;
+
+begin
+  Result := diInvalid;
+  if Stream.Size <> MGTRawSize then exit;
+  // The usual hint can be missing, e.g. when the first file was erased.
+  if IsSideSequentialDump(Stream) then Result := diRawIMG else Result := diRawMGT;
+  if HasFile(Result) then exit;
+  if Result = diRawMGT then Result := diRawIMG else Result := diRawMGT;
+  if not HasFile(Result) then Result := diInvalid;
 end;
 
 // SPECIAL files are left out of the evidence: SAM CP/M disks are made of them

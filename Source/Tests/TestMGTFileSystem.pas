@@ -65,6 +65,8 @@ type
     procedure TestSequentialContainersLayOutSideAfterSide;
     procedure TestConvertingBetweenContainersKeepsTheDisk;
     procedure TestSequentialDumpNamedMGTIsReadAsIMG;
+    procedure TestRawMGTNamedDSK;
+    procedure TestUnrelatedDSKIsNotMGT;
     procedure TestSADHeaderCheck;
     procedure TestNewDiskIsEmptyInEveryContainer;
     procedure TestDiskOfFillerListsNoFiles;
@@ -1122,6 +1124,8 @@ begin
     try
       AssertFalse(Samples[Idx] + ' loads cleanly', Image.Corrupt);
       AssertEquals(Samples[Idx] + ' format', Ord(Formats[Idx]), Ord(Image.FileFormat));
+      if Formats[Idx] in [diRawMGT, diRawIMG, diRawSAD] then
+        AssertEquals(Samples[Idx] + ' has no creator', '', Image.Creator);
       AssertEquals(Samples[Idx] + ' sides', 2, Image.Disk.Sides);
       AssertEquals(Samples[Idx] + ' tracks', 80, Image.Disk.Side[0].Tracks);
       AssertEquals(Samples[Idx] + ' sectors', 10, Image.Disk.Side[1].Track[79].Sectors);
@@ -1258,6 +1262,99 @@ begin
     FileSystem.Free;
     Image.Free;
   end;
+end;
+
+// Use the archive loader so a failure to recognise the disk never opens a dialog.
+function LoadAsDSK(const Raw: TDiskByteArray): TDSKImage;
+var
+  Stream: TBytesStream;
+begin
+  Stream := TBytesStream.Create(TBytes(Raw));
+  try
+    Result := TDSKImage.CreateFromArchive(Stream, 'test.zip', 'disk.DSK');
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TMGTFileSystemTest.TestRawMGTNamedDSK;
+var
+  Raw: TDiskByteArray;
+
+  procedure CheckLayout(Expected: TDSKImageFormat);
+  var
+    Image: TDSKImage;
+  begin
+    Image := LoadAsDSK(Raw);
+    try
+      AssertEquals('raw layout', Ord(Expected), Ord(Image.FileFormat));
+      AssertEquals('raw .dsk has no creator', '', Image.Creator);
+      AssertEquals('SAM disk', 'MGT SAM Coupe SAMDOS', Image.Disk.DetectFormat);
+      AssertBytes('saved in the original order', Raw, SavedBytes(Image, Image.FileFormat, '.dsk'));
+    finally
+      Image.Free;
+    end;
+  end;
+
+begin
+  // As on HighColor.dsk, the first file has a chain but no header in its entry.
+  Raw := Unpack(DataDir + 'basic_auto.mgt.gz');
+  FillChar(Raw[$D3], MGTFileHeaderSize, 0);
+  CheckLayout(diRawMGT);
+
+  // Move the second sector to the other side and update the link and map.
+  Move(Raw[MGTOffset(4, 2)], Raw[MGTOffset(128, 1)], MGTSectorSize);
+  Raw[MGTOffset(4, 1) + 510] := 128;
+  Raw[MGTOffset(4, 1) + 511] := 1;
+  Raw[15] := 1;
+  Raw[15 + 760 div 8] := 1;
+  CheckLayout(diRawMGT);
+
+  // A single-sector file has a matching header in place of an onward link.
+  Raw := Unpack(DataDir + 'code.mgt.gz');
+  CheckLayout(diRawMGT);
+
+  Raw := Unpack(DataDir + 'formats' + PathDelim + 'image.img.gz');
+  CheckLayout(diRawIMG);
+  // With slot zero empty the usual layout hint is missing.
+  Move(Raw[0], Raw[MGTDirEntrySize], MGTDirEntrySize);
+  FillChar(Raw[0], MGTDirEntrySize, 0);
+  CheckLayout(diRawIMG);
+end;
+
+procedure TMGTFileSystemTest.TestUnrelatedDSKIsNotMGT;
+var
+  Raw: TDiskByteArray;
+
+  procedure Reject(const Context: string);
+  var
+    Image: TDSKImage;
+  begin
+    Image := LoadAsDSK(Raw);
+    try
+      AssertEquals(Context, Ord(diInvalid), Ord(Image.FileFormat));
+    finally
+      Image.Free;
+    end;
+  end;
+
+begin
+  Raw := nil;
+  SetLength(Raw, MGTRawSize);
+  Reject('blank disk');
+  FillChar(Raw[0], Length(Raw), $E5);
+  Reject('filler');
+  Raw := Unpack(DataDir + 'code.mgt.gz');
+  FillChar(Raw[$D3], MGTFileHeaderSize, 0);
+  Reject('one sector without a matching header');
+  Raw := Unpack(DataDir + 'basic_auto.mgt.gz');
+  Raw[15] := 7;
+  Reject('map claims an extra sector');
+  Raw[15] := 3;
+  Raw[MGTOffset(4, 1) + 511] := 1;
+  Reject('loop in the chain');
+  Raw[MGTOffset(4, 1) + 511] := 11;
+  Reject('invalid sector number');
 end;
 
 procedure TMGTFileSystemTest.TestSADHeaderCheck;

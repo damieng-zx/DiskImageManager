@@ -324,8 +324,10 @@ begin
   FileName := TempName('.dsk');
   Img := MakeFormatted(1); // 80T DS
   try
+    Img.Creator := '';
     AssertTrue('save succeeded',
       Img.SaveFile(FileName, diExtendedDSK, False, False));
+    AssertEquals('creator after save', CreatorSig, Img.Creator);
   finally
     Img.Free;
   end;
@@ -334,6 +336,7 @@ begin
   try
     AssertFalse('not corrupt', Reloaded.Corrupt);
     AssertEquals('format', Ord(diExtendedDSK), Ord(Reloaded.FileFormat));
+    AssertEquals('creator from header', CreatorSig, Reloaded.Creator);
     AssertEquals('sides', 2, Reloaded.Disk.Sides);
     AssertEquals('tracks', 80, Reloaded.Disk.Side[0].Tracks);
     AssertEquals('sectors', 9, Reloaded.Disk.Side[0].Track[0].Sectors);
@@ -382,8 +385,11 @@ begin
   FileName := TempName('.mgt');
   Img := MakeFormatted(8); // MGT Sam Coupe, 80T DS 10 x 512
   try
+    AssertTrue('save a copy', Img.SaveFile(FileName, diRawMGT, True, False));
+    AssertEquals('copy leaves creator alone', CreatorSig, Img.Creator);
     AssertTrue('save succeeded',
       Img.SaveFile(FileName, diRawMGT, False, False));
+    AssertEquals('raw save clears creator', '', Img.Creator);
   finally
     Img.Free;
   end;
@@ -395,6 +401,7 @@ begin
   try
     AssertFalse('not corrupt', Reloaded.Corrupt);
     AssertEquals('format', Ord(diRawMGT), Ord(Reloaded.FileFormat));
+    AssertEquals('raw MGT has no creator', '', Reloaded.Creator);
     AssertEquals('sides', 2, Reloaded.Disk.Sides);
     AssertEquals('tracks', 80, Reloaded.Disk.Side[0].Tracks);
     AssertEquals('sectors', 10, Reloaded.Disk.Side[0].Track[0].Sectors);

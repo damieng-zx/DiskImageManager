@@ -36,7 +36,7 @@ type
     procedure DuplicateName;
     procedure LongNameAlias;
     procedure DirectoryNameCollision;
-    procedure AmbiguousIMG;
+    procedure AmbiguousRawImages;
     procedure ExtraTracks;
     procedure PCFloppy;
   end;
@@ -371,12 +371,17 @@ begin
   end;
 end;
 
-procedure TFAT12Test.AmbiguousIMG;
+procedure TFAT12Test.AmbiguousRawImages;
 begin
   SetLength(Bytes, MGTRawSize);
   Bytes[19] := $40;
   Bytes[20] := 6;
   Bytes[24] := 10;
+  Mount('disk.dsk');
+  AssertTrue(Image.FileFormat = diRawLinear);
+  CheckPayload;
+  FreeAndNil(FS);
+  FreeAndNil(Image);
   Mount('disk.img');
   AssertTrue(Image.FileFormat = diRawLinear);
   CheckPayload;

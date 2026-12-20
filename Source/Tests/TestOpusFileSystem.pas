@@ -505,6 +505,7 @@ begin
     begin
       Open(Builder.Bytes, Extension);
       AssertEquals(Extension, Ord(diRawOPD), Ord(FImage.FileFormat));
+      AssertEquals(Extension + ' has no creator', '', FImage.Creator);
       AssertFalse(FImage.Corrupt);
       AssertFalse(FImage.IsChanged);
       AssertEquals('no messages', '', FImage.Messages.Text);
