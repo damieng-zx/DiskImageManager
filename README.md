@@ -26,6 +26,7 @@ These images are traditionally created with CPDRead under DOS but Simon Owen's m
 ### Analysis
 
 * Display of extended disk parameter block (XDPB)
+* [Copy protection identification](COPY_PROTECTIONS.md) with platforms, example titles, disk maps, signatures and unsigned fingerprints
 * Boot compatibility: Amstrad PCW 9512, Amstrad PCW 8256, Amstrad CPC 664/6128, Sinclair Spectrum +3
 * Visual customisable map of space utilisation, track structure and controller flags
 * Interactive disk map: hover a sector or track for its details and click to jump to it in the tree
@@ -70,28 +71,6 @@ Capable of identifying the following original disk formats even when de-skewed b
 * Opus Discovery
 * Timex TS2068
 * FAT12 floppies, including MSX-DOS disks, in any supported image format
-
-### Copy protection identification
-
-Identification of copy-protection schemes both signed and somtimes unsigned:
-
-* Alkatraz +3/CPC
-* Frontier
-* Hexagon
-* Paul Owens
-* Speedlock +3/CPC
-* Three Inch Loader type 1/2/3
-* Laser Load
-* W.R.M Disc Protection (Martech)
-* P.M.S. Loader 1986/1987
-* Players 16-sector
-* ERE/Remi HERBULOT
-* KBI-19/KBI-10/CAAV
-* DiscSYS 2/2.5/3/Mean
-* Amsoft EXOPAL
-* ARMORLOC
-* Studio B Disc format
-* DiscLoc by Oddball
 
 ### File system
 

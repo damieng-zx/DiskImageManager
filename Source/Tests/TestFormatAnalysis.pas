@@ -25,6 +25,20 @@ type
     function BuildUniform(Sides, Tracks, Sectors, SectorSize, FirstID: integer): TDSKImage;
     procedure BreakSector(Sector: TDSKSector);
   published
+    procedure TestKobrahsoftNeedsBothDamagedHeaders;
+    procedure TestDiscManagerUsesInterleavedGapBytes;
+    procedure TestGapRequiresFiveStoredBytesAfterCRC;
+    procedure TestMach3ReportsGapAndSignedKBI;
+    procedure TestUnsigned19SectorNeedsOversizedTrack;
+    procedure TestShortDiscSysRampIsTentative;
+    procedure TestEmptyTrackDoesNotHideDiscSysOrMean;
+    procedure TestUniformHexagonCredit;
+    procedure TestSpeedlockCreditOverridesGeometry;
+    procedure TestSpeedlockCopyrightVariants;
+    procedure TestUniformBootCredits;
+    procedure TestUniformLaterCredits;
+    procedure TestDiscLocRequiresEmptyTrack1;
+    procedure TestRainbowArtsNeedsBothErrorFlags;
     procedure TestCleanUniformDiskIsUnprotected;
     procedure TestSignatureBeyondSectorLengthIsIgnored;
     procedure TestUniformDiskWithBadSectorIsUnprotected;
@@ -101,6 +115,334 @@ procedure TFormatAnalysisTest.BreakSector(Sector: TDSKSector);
 begin
   Sector.FDCStatus[1] := $20;
   Sector.FDCStatus[2] := $20;
+end;
+
+procedure PutCredit(S: TDSKSector; Offset: integer; const Credit: string);
+begin
+  Move(Credit[1], S.Data[Offset], Length(Credit));
+end;
+
+procedure SetDiscSysHeaders(Track: TDSKTrack; First: integer);
+var
+  I: integer;
+  S: TDSKSector;
+begin
+  Track.Sectors := 16 - First;
+  for I := First to 15 do
+  begin
+    S := Track.Sector[I - First];
+    S.Track := I;
+    S.Side := I;
+    S.ID := I;
+    S.FDCSize := I;
+  end;
+end;
+
+procedure TFormatAnalysisTest.TestKobrahsoftNeedsBothDamagedHeaders;
+var
+  Img: TDSKImage;
+  A, B: TDSKSector;
+begin
+  Img := BuildUniform(1, 40, 9, 512, 1);
+  try
+    A := Img.Disk.Side[0].Track[0].Sector[7];
+    B := Img.Disk.Side[0].Track[0].Sector[8];
+    A.Track := $CB;
+    A.Side := $FD;
+    A.ID := $BC;
+    A.FDCSize := $DD;
+    BreakSector(A);
+    B.FDCSize := 0;
+    B.DataSize := 384;
+    AssertEquals('one damaged header is insufficient', 0,
+      Pos('Kobrahsoft', DetectProtection(Img.Disk.Side[0])));
+    BreakSector(B);
+    AssertEquals('SP5, SP6 and SP7', 1, Pos('Kobrahsoft', DetectProtection(Img.Disk.Side[0])));
+    A.ID := $BD;
+    AssertEquals('both headers must agree', 0, Pos('Kobrahsoft', DetectProtection(Img.Disk.Side[0])));
+  finally
+    Img.Free;
+  end;
+end;
+
+procedure TFormatAnalysisTest.TestDiscManagerUsesInterleavedGapBytes;
+const
+  IDs: array[0..8] of byte = ($41, $46, $42, $47, $43, $48, $44, $49, $45);
+var
+  Img: TDSKImage;
+  T1: TDSKTrack;
+  I: integer;
+begin
+  Img := BuildUniform(1, 40, 9, 512, $41);
+  try
+    T1 := Img.Disk.Side[0].Track[1];
+    for I := 0 to 8 do
+    begin
+      T1.Sector[I].ID := IDs[I];
+      if IDs[I] <= $43 then
+      begin
+        T1.Sector[I].DataSize := 547;
+        T1.Sector[I].Data[546] := $4E;
+      end;
+    end;
+    AssertEquals('ordinary gap fill', '', DetectProtection(Img.Disk.Side[0]));
+    T1.Sector[2].Data[546] := $F7;
+    AssertEquals('Goldmark', 1, Pos('Disc Manager', DetectProtection(Img.Disk.Side[0])));
+    T1.Sector[4].DataSize := 546;
+    AssertEquals('missing final byte for ID $43', '', DetectProtection(Img.Disk.Side[0]));
+  finally
+    Img.Free;
+  end;
+end;
+
+procedure TFormatAnalysisTest.TestGapRequiresFiveStoredBytesAfterCRC;
+var
+  Img: TDSKImage;
+  S: TDSKSector;
+begin
+  Img := BuildUniform(1, 41, 9, 512, $C1);
+  try
+    S := Img.Disk.Side[0].Track[39].Sector[0];
+    S.DataSize := 540;
+    FillChar(S.Data[514], 4, $F7);
+    S.Data[518] := $4E;
+    AssertEquals('length alone is insufficient', '', DetectProtection(Img.Disk.Side[0]));
+    S.Data[518] := $F7;
+    AssertEquals('Skweek', 'Infogrames/Loriciel (probably, gap data sector T39/S0)',
+      DetectProtection(Img.Disk.Side[0]));
+    S.DataSize := 518;
+    AssertEquals('fifth byte is outside the record', '', DetectProtection(Img.Disk.Side[0]));
+    S := Img.Disk.Side[0].Track[40].Sector[0];
+    S.DataSize := 606;
+    FillChar(S.Data[514], 5, $F7);
+    AssertEquals('Jim Power', 'Infogrames/Loriciel (probably, gap data sector T40/S0)',
+      DetectProtection(Img.Disk.Side[0]));
+  finally
+    Img.Free;
+  end;
+end;
+
+procedure TFormatAnalysisTest.TestMach3ReportsGapAndSignedKBI;
+var
+  Img: TDSKImage;
+  S: TDSKSector;
+  T40: TDSKTrack;
+  Detection: string;
+begin
+  Img := BuildUniform(1, 41, 9, 512, $41);
+  try
+    S := Img.Disk.Side[0].Track[39].Sector[0];
+    S.DataSize := 540;
+    FillChar(S.Data[514], 5, $F7);
+    T40 := Img.Disk.Side[0].Track[40];
+    T40.Sectors := 19;
+    PutCredit(T40.Sector[1], 0, '(c) 1986 for KBI ');
+    Detection := DetectProtection(Img.Disk.Side[0]);
+    AssertTrue('gap', Pos('Infogrames/Loriciel', Detection) > 0);
+    AssertTrue('KBI-19', Pos('KBI-19', Detection) > 0);
+    AssertTrue('signed track', Pos('signed T40/S1', Detection) > 0);
+    T40.Sector[1].DataSize := 16;
+    AssertEquals('truncated credit', 0, Pos('KBI-19', DetectProtection(Img.Disk.Side[0])));
+  finally
+    Img.Free;
+  end;
+end;
+
+procedure TFormatAnalysisTest.TestUnsigned19SectorNeedsOversizedTrack;
+var
+  Img: TDSKImage;
+  T3: TDSKTrack;
+  I: integer;
+begin
+  Img := BuildUniform(1, 4, 9, 512, $41);
+  try
+    T3 := Img.Disk.Side[0].Track[3];
+    T3.Sectors := 19;
+    for I := 0 to 18 do
+    begin
+      T3.Sector[I].FDCSize := 1;
+      T3.Sector[I].DataSize := 256;
+    end;
+    AssertEquals('Robot-PD 19 x 256', '', DetectProtection(Img.Disk.Side[0]));
+    for I := 0 to 18 do T3.Sector[I].FDCSize := 2;
+    AssertEquals('unsigned 19 x 512', 1, Pos('KBI-19 or CAAV', DetectProtection(Img.Disk.Side[0])));
+    PutCredit(T3.Sector[0], 0, 'ALAIN LAURENT GENERATION 5 1989');
+    AssertEquals('signed CAAV', 'CAAV (signed T3/S0)', DetectProtection(Img.Disk.Side[0]));
+  finally
+    Img.Free;
+  end;
+end;
+
+procedure TFormatAnalysisTest.TestShortDiscSysRampIsTentative;
+var
+  Img: TDSKImage;
+  T39: TDSKTrack;
+  I: integer;
+begin
+  Img := BuildUniform(1, 41, 9, 512, $41);
+  try
+    T39 := Img.Disk.Side[0].Track[39];
+    SetDiscSysHeaders(T39, 1);
+    for I := 1 to 14 do BreakSector(T39.Sector[I]);
+    AssertEquals('ffb.dsk', 'DiscSYS (probably, 15-sector CHRN ramp at T39 (1 to 15))',
+      DetectProtection(Img.Disk.Side[0]));
+    T39.Sector[14].Side := 0;
+    AssertEquals('partial header match', 0, Pos('DiscSYS', DetectProtection(Img.Disk.Side[0])));
+    SetDiscSysHeaders(T39, 0);
+    AssertEquals('standard DiscSYS', 'DiscSYS (16-sector CHRN ramp at T39)',
+      DetectProtection(Img.Disk.Side[0]));
+  finally
+    Img.Free;
+  end;
+end;
+
+procedure TFormatAnalysisTest.TestEmptyTrackDoesNotHideDiscSysOrMean;
+var
+  Img: TDSKImage;
+begin
+  Img := BuildUniform(1, 4, 9, 512, $41);
+  try
+    Img.Disk.Side[0].Track[1].Sectors := 0;
+    SetDiscSysHeaders(Img.Disk.Side[0].Track[2], 0);
+    AssertEquals('full ramp outweighs empty T1', 1, Pos('DiscSYS', DetectProtection(Img.Disk.Side[0])));
+    PutCredit(Img.Disk.Side[0].Track[0].Sector[3], 16, 'MEAN PROTECTION SYSTEM');
+    AssertEquals('signed Mean', 1, Pos('Mean Protection System', DetectProtection(Img.Disk.Side[0])));
+  finally
+    Img.Free;
+  end;
+end;
+
+procedure TFormatAnalysisTest.TestUniformHexagonCredit;
+var
+  Img: TDSKImage;
+begin
+  Img := BuildUniform(1, 4, 10, 512, 1);
+  try
+    AssertEquals('unsigned 10-sector disk', '', DetectProtection(Img.Disk.Side[0]));
+    PutCredit(Img.Disk.Side[0].Track[0].Sector[8], 28, 'HEXAGON DISK PROTECTION c 1989');
+    AssertEquals('Coin-Op Hits credit', 'Hexagon (signed T0/S8)', DetectProtection(Img.Disk.Side[0]));
+  finally
+    Img.Free;
+  end;
+end;
+
+procedure TFormatAnalysisTest.TestSpeedlockCreditOverridesGeometry;
+var
+  Img: TDSKImage;
+  T0: TDSKTrack;
+begin
+  Img := BuildUniform(1, 4, 10, 512, $41);
+  try
+    T0 := Img.Disk.Side[0].Track[0];
+    AssertEquals('clean 10-sector layout', '', DetectProtection(Img.Disk.Side[0]));
+    T0.Sector[0].FDCStatus[2] := $40;
+    AssertEquals('deleted mark alone on a uniform side', '', DetectProtection(Img.Disk.Side[0]));
+    Img.Disk.Side[0].Track[1].Sectors := 1;
+    PutCredit(T0.Sector[7], 32, 'SPEEDLOCK DISC PROTECTION SYSTEMS (C) 1990 SPEEDLOCK ASSOCIATES');
+    AssertEquals('Flimbo''s Quest', 'Speedlock (CPC) 1990 (signed T0/S7)', DetectProtection(Img.Disk.Side[0]));
+    T0.Sector[7].DataSize := 90;
+    AssertEquals('truncated credit leaves the unsigned rule', 1,
+      Pos('Speedlock 1989 (probably', DetectProtection(Img.Disk.Side[0])));
+  finally
+    Img.Free;
+  end;
+end;
+
+procedure TFormatAnalysisTest.TestSpeedlockCopyrightVariants;
+var
+  Img: TDSKImage;
+  S: TDSKSector;
+begin
+  Img := BuildUniform(1, 4, 9, 512, $41);
+  try
+    S := Img.Disk.Side[0].Track[0].Sector[0];
+    PutCredit(S, 129, 'SPEEDLOCK DISC PROTECTION SYSTEMS COPYRIGHT 1987 SPEEDLOCK ASSOCIATES');
+    AssertEquals('Target Renegade', 'Speedlock (CPC) 1987 (signed T0/S0)', DetectProtection(Img.Disk.Side[0]));
+    PutCredit(S, 129, 'SPEEDLOCK +3 DISC PROTECTION SYSTEM COPYRIGHT 1988 SPEEDLOCK ASSOCIATES');
+    AssertEquals('explicit +3 credit', 'Speedlock +3 1988 (signed T0/S0)', DetectProtection(Img.Disk.Side[0]));
+    S.ID := 1;
+    PutCredit(S, 129, 'SPEEDLOCK DISC PROTECTION SYSTEMS (C) 1989 SPEEDLOCK ASSOCIATES');
+    AssertEquals('Double Dragon II', 'Speedlock +3 1989 (signed T0/S0)', DetectProtection(Img.Disk.Side[0]));
+    S.DataSize := 180;
+    AssertEquals('incomplete credit on regular disk', '', DetectProtection(Img.Disk.Side[0]));
+  finally
+    Img.Free;
+  end;
+end;
+
+procedure TFormatAnalysisTest.TestUniformBootCredits;
+var
+  Img: TDSKImage;
+  S: TDSKSector;
+begin
+  Img := BuildUniform(1, 4, 9, 512, $41);
+  try
+    S := Img.Disk.Side[0].Track[0].Sector[0];
+    PutCredit(S, 3, '0K free');
+    AssertEquals('wrong ARMOURLOC offset', '', DetectProtection(Img.Disk.Side[0]));
+    PutCredit(S, 2, '0K free');
+    AssertEquals('The Mystery of the Nile', 1, Pos('ARMOURLOC', DetectProtection(Img.Disk.Side[0])));
+    PutCredit(S, 0, '***Loader Copyright Three Inch Software 1988, All Rights Reserved. 01-546 2754');
+    AssertEquals('Xenon', 1, Pos('Three Inch Loader type 2', DetectProtection(Img.Disk.Side[0])));
+    PutCredit(S, 0, 'Disc format (c) 1986 Studio B Ltd.');
+    AssertEquals('Studio B', 1, Pos('Studio B Disc format', DetectProtection(Img.Disk.Side[0])));
+  finally
+    Img.Free;
+  end;
+end;
+
+procedure TFormatAnalysisTest.TestUniformLaterCredits;
+var
+  Img: TDSKImage;
+  S: TDSKSector;
+begin
+  Img := BuildUniform(1, 4, 9, 512, $41);
+  try
+    S := Img.Disk.Side[0].Track[3].Sector[0];
+    S.ID := $A5;
+    PutCredit(S, 378, 'Amsoft disc protection system');
+    AssertEquals('both credits required', '', DetectProtection(Img.Disk.Side[0]));
+    PutCredit(S, 420, 'EXOPAL');
+    AssertEquals('Sorcery+', 'Amsoft/EXOPAL (signed T3/S0)', DetectProtection(Img.Disk.Side[0]));
+    S.Data[420] := 0;
+    PutCredit(Img.Disk.Side[0].Track[1].Sector[4], 8, 'Loader ' + #127 + '1988 Three Inch Software');
+    AssertEquals('Three Inch type 3', 'Three Inch Loader type 3-1-4 (signed T1/S4)',
+      DetectProtection(Img.Disk.Side[0]));
+  finally
+    Img.Free;
+  end;
+end;
+
+procedure TFormatAnalysisTest.TestDiscLocRequiresEmptyTrack1;
+var
+  Img: TDSKImage;
+begin
+  Img := BuildUniform(1, 4, 9, 512, $41);
+  try
+    PutCredit(Img.Disk.Side[0].Track[2].Sector[0], 0, 'DISCLOC');
+    AssertEquals('no empty track', '', DetectProtection(Img.Disk.Side[0]));
+    Img.Disk.Side[0].Track[1].Sectors := 0;
+    AssertEquals('DiscLoc', 'DiscLoc/Oddball (signed T2/S0)', DetectProtection(Img.Disk.Side[0]));
+  finally
+    Img.Free;
+  end;
+end;
+
+procedure TFormatAnalysisTest.TestRainbowArtsNeedsBothErrorFlags;
+var
+  Img: TDSKImage;
+  S: TDSKSector;
+begin
+  Img := BuildUniform(1, 41, 9, 512, $C1);
+  try
+    S := Img.Disk.Side[0].Track[40].Sector[5];
+    S.FDCStatus[1] := $20;
+    AssertEquals('one status flag', '', DetectProtection(Img.Disk.Side[0]));
+    BreakSector(S);
+    AssertEquals('ID $C6 with both flags', 1, Pos('Rainbow Arts', DetectProtection(Img.Disk.Side[0])));
+  finally
+    Img.Free;
+  end;
 end;
 
 procedure TFormatAnalysisTest.TestCleanUniformDiskIsUnprotected;
